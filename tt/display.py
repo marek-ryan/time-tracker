@@ -1,0 +1,276 @@
+from __future__ import annotations
+
+import sqlite3
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from typing import Sequence
+
+from rich.console import Console
+from rich.table import Table
+from rich.text import Text
+
+from tt.config import get_project_color
+
+console = Console()
+
+BAR_MAX_WIDTH = 30
+BAR_CHAR = "█"
+
+
+def fmt_duration(seconds: float) -> str:
+    total = int(seconds)
+    h = total // 3600
+    m = (total % 3600) // 60
+    s = total % 60
+    if h > 0:
+        return f"{h}h {m:02d}m"
+    if m > 0:
+        return f"{m}m {s:02d}s"
+    return f"{s}s"
+
+
+def fmt_hms(seconds: float) -> str:
+    total = int(seconds)
+    h = total // 3600
+    m = (total % 3600) // 60
+    s = total % 60
+    return f"{h:02d}:{m:02d}:{s:02d}"
+
+
+def make_bar(value: float, max_value: float, color: str) -> Text:
+    if max_value <= 0:
+        width = 0
+    else:
+        width = max(1, round((value / max_value) * BAR_MAX_WIDTH))
+    bar = Text(BAR_CHAR * width, style=color)
+    return bar
+
+
+def to_local(dt: datetime) -> datetime:
+    return dt.astimezone()
+
+
+def render_log(rows: list[sqlite3.Row], colors: dict[str, str]) -> None:
+    if not rows:
+        console.print("[dim]No sessions found.[/dim]")
+        return
+
+    table = Table(show_header=True, header_style="bold", box=None, padding=(0, 2))
+    table.add_column("Date", style="dim")
+    table.add_column("Project")
+    table.add_column("Start")
+    table.add_column("End")
+    table.add_column("Duration", justify="right")
+
+    for row in rows:
+        start_dt = to_local(datetime.fromisoformat(row["start_ts"]))
+        end_dt = to_local(datetime.fromisoformat(row["end_ts"]))
+        project = row["project"]
+        color = get_project_color(project, colors)
+        table.add_row(
+            start_dt.strftime("%Y-%m-%d"),
+            Text(project, style=color),
+            start_dt.strftime("%H:%M"),
+            end_dt.strftime("%H:%M"),
+            fmt_duration(row["duration_sec"]),
+        )
+
+    console.print(table)
+
+
+def render_daily(rows: list[sqlite3.Row], colors: dict[str, str], date: datetime, con: Console | None = None) -> None:
+    c = con or console
+    local_date = to_local(date).date()
+    by_project: dict[str, float] = defaultdict(float)
+    for row in rows:
+        start_local = to_local(datetime.fromisoformat(row["start_ts"]))
+        if start_local.date() == local_date:
+            by_project[row["project"]] += row["duration_sec"]
+
+    day_label = to_local(date).strftime("%A, %Y-%m-%d")
+    c.print(f"\n[bold]{day_label}[/bold]")
+
+    if not by_project:
+        c.print("[dim]  No sessions.[/dim]")
+        return
+
+    max_val = max(by_project.values())
+    total = sum(by_project.values())
+    proj_col_w = max(len(p) for p in by_project) + 2
+
+    for project, secs in sorted(by_project.items(), key=lambda x: -x[1]):
+        color = get_project_color(project, colors)
+        bar = make_bar(secs, max_val, color)
+        dur = fmt_duration(secs)
+        label = Text(f"  {project:<{proj_col_w}}", style=color)
+        line = Text()
+        line.append_text(label)
+        line.append(f"  {dur:<10}  ")
+        line.append_text(bar)
+        c.print(line)
+
+    c.print(f"  {'Total':<{proj_col_w}}  {fmt_duration(total)}")
+    c.print()
+
+
+def render_weekly(rows: list[sqlite3.Row], colors: dict[str, str], week_start: datetime, con: Console | None = None) -> None:
+    c = con or console
+    week_num = week_start.isocalendar()[1]
+    week_end = week_start + timedelta(days=6)
+    header = (
+        f"Week {week_num} "
+        f"({to_local(week_start).strftime('%b %d')} - {to_local(week_end).strftime('%b %d')})"
+    )
+    c.print(f"\n[bold]{header}[/bold]\n")
+
+    # day -> project -> secs
+    day_project: dict[int, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    project_total: dict[str, float] = defaultdict(float)
+
+    for row in rows:
+        start_local = to_local(datetime.fromisoformat(row["start_ts"]))
+        day_offset = (start_local.date() - to_local(week_start).date()).days
+        if 0 <= day_offset <= 6:
+            day_project[day_offset][row["project"]] += row["duration_sec"]
+            project_total[row["project"]] += row["duration_sec"]
+
+    all_projects = sorted(project_total.keys())
+    if not all_projects:
+        c.print("[dim]  No sessions.[/dim]\n")
+        return
+
+    all_day_secs = [
+        secs
+        for day_dict in day_project.values()
+        for secs in day_dict.values()
+    ]
+    max_day_val = max(all_day_secs) if all_day_secs else 1
+    proj_col_w = max(len(p) for p in all_projects) + 2
+
+    day_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
+    for day_offset in range(7):
+        day_dict = day_project.get(day_offset, {})
+        day_label = day_names[day_offset]
+        if not day_dict:
+            c.print(f"  [dim]{day_label}  —[/dim]")
+            continue
+        first = True
+        for project in sorted(day_dict.keys(), key=lambda p: -day_dict[p]):
+            secs = day_dict[project]
+            color = get_project_color(project, colors)
+            bar = make_bar(secs, max_day_val, color)
+            dur = fmt_duration(secs)
+            prefix = f"  {day_label}  " if first else "       "
+            first = False
+            label = Text(prefix)
+            label.append(f"{project:<{proj_col_w}}", style=color)
+            label.append(f"  {dur:<10}  ")
+            label.append_text(bar)
+            c.print(label)
+
+    c.print()
+    c.print("  [bold]Project totals:[/bold]")
+    max_proj_val = max(project_total.values()) if project_total else 1
+    for project in sorted(project_total.keys(), key=lambda p: -project_total[p]):
+        secs = project_total[project]
+        color = get_project_color(project, colors)
+        bar = make_bar(secs, max_proj_val, color)
+        dur = fmt_duration(secs)
+        label = Text(f"  {project:<{proj_col_w}}", style=color)
+        line = Text()
+        line.append_text(label)
+        line.append(f"  {dur:<10}  ")
+        line.append_text(bar)
+        c.print(line)
+
+    grand = sum(project_total.values())
+    c.print(f"\n  Grand total: [bold]{fmt_duration(grand)}[/bold]\n")
+
+
+def render_monthly(rows: list[sqlite3.Row], colors: dict[str, str], month_start: datetime, con: Console | None = None) -> None:
+    c = con or console
+    local_month_start = to_local(month_start)
+    month_label = local_month_start.strftime("%B %Y")
+    c.print(f"\n[bold]{month_label}[/bold]\n")
+
+    # week_num -> project -> secs
+    week_project: dict[int, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    project_total: dict[str, float] = defaultdict(float)
+
+    for row in rows:
+        start_local = to_local(datetime.fromisoformat(row["start_ts"]))
+        if start_local.year == local_month_start.year and start_local.month == local_month_start.month:
+            week_num = start_local.isocalendar()[1]
+            week_project[week_num][row["project"]] += row["duration_sec"]
+            project_total[row["project"]] += row["duration_sec"]
+
+    all_projects = sorted(project_total.keys())
+    if not all_projects:
+        c.print("[dim]  No sessions.[/dim]\n")
+        return
+
+    all_week_secs = [
+        secs
+        for week_dict in week_project.values()
+        for secs in week_dict.values()
+    ]
+    max_week_val = max(all_week_secs) if all_week_secs else 1
+    proj_col_w = max(len(p) for p in all_projects) + 2
+
+    for week_num in sorted(week_project.keys()):
+        week_dict = week_project[week_num]
+        first = True
+        for project in sorted(week_dict.keys(), key=lambda p: -week_dict[p]):
+            secs = week_dict[project]
+            color = get_project_color(project, colors)
+            bar = make_bar(secs, max_week_val, color)
+            dur = fmt_duration(secs)
+            prefix = f"  Week {week_num}  " if first else f"          "
+            first = False
+            label = Text(prefix)
+            label.append(f"{project:<{proj_col_w}}", style=color)
+            label.append(f"  {dur:<10}  ")
+            label.append_text(bar)
+            c.print(label)
+
+    c.print()
+    c.print("  [bold]Project totals:[/bold]")
+    max_proj_val = max(project_total.values()) if project_total else 1
+    for project in sorted(project_total.keys(), key=lambda p: -project_total[p]):
+        secs = project_total[project]
+        color = get_project_color(project, colors)
+        bar = make_bar(secs, max_proj_val, color)
+        dur = fmt_duration(secs)
+        label = Text(f"  {project:<{proj_col_w}}", style=color)
+        line = Text()
+        line.append_text(label)
+        line.append(f"  {dur:<10}  ")
+        line.append_text(bar)
+        c.print(line)
+
+    grand = sum(project_total.values())
+    c.print(f"\n  Grand total: [bold]{fmt_duration(grand)}[/bold]\n")
+
+
+def render_status(project: str, start_dt: datetime, colors: dict[str, str]) -> None:
+    elapsed = (datetime.now(timezone.utc) - start_dt).total_seconds()
+    color = get_project_color(project, colors)
+    local_start = to_local(start_dt)
+    console.print(
+        Text.assemble(
+            ("Running: ", "bold"),
+            (project, color),
+            f"  started {local_start.strftime('%H:%M:%S')}  elapsed {fmt_duration(elapsed)}",
+        )
+    )
+
+
+def render_stop_summary(project: str, start_dt: datetime, end_dt: datetime, duration: float, colors: dict[str, str]) -> None:
+    color = get_project_color(project, colors)
+    console.print(
+        Text.assemble(
+            ("Stopped: ", "bold"),
+            (project, color),
+            f"  {fmt_duration(duration)}",
+        )
+    )
