@@ -84,6 +84,10 @@ def _read_key(fd: int) -> str | None:
     ch = data[0:1]
     if ch in (b"q", b"Q"):
         return "quit"
+    if ch == b"l":
+        return "right"
+    if ch == b"h":
+        return "left"
     if ch in (b"\x03", b"\x04"):  # Ctrl+C, Ctrl+D
         return "quit"
     return None

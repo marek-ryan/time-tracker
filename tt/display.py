@@ -56,18 +56,20 @@ def render_log(rows: list[sqlite3.Row], colors: dict[str, str]) -> None:
         return
 
     table = Table(show_header=True, header_style="bold", box=None, padding=(0, 2))
+    table.add_column("#", style="dim", justify="right")
     table.add_column("Date", style="dim")
     table.add_column("Project")
     table.add_column("Start")
     table.add_column("End")
     table.add_column("Duration", justify="right")
 
-    for row in rows:
+    for i, row in enumerate(rows, 1):
         start_dt = to_local(datetime.fromisoformat(row["start_ts"]))
         end_dt = to_local(datetime.fromisoformat(row["end_ts"]))
         project = row["project"]
         color = get_project_color(project, colors)
         table.add_row(
+            str(i),
             start_dt.strftime("%Y-%m-%d"),
             Text(project, style=color),
             start_dt.strftime("%H:%M"),

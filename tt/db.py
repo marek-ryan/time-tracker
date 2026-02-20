@@ -98,6 +98,45 @@ def get_sessions(days: int) -> list[sqlite3.Row]:
         ).fetchall()
 
 
+def add_session(project: str, start_dt: datetime, end_dt: datetime) -> int:
+    duration = (end_dt - start_dt).total_seconds()
+    with get_conn() as conn:
+        cursor = conn.execute(
+            "INSERT INTO sessions (project, start_ts, end_ts, duration_sec) VALUES (?, ?, ?, ?)",
+            (project, start_dt.isoformat(), end_dt.isoformat(), duration),
+        )
+        return cursor.lastrowid
+
+
+def get_session_by_id(session_id: int) -> sqlite3.Row | None:
+    with get_conn() as conn:
+        return conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+
+
+def get_session_by_row(row_num: int) -> sqlite3.Row | None:
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM sessions ORDER BY start_ts DESC LIMIT 1 OFFSET ?",
+            (row_num - 1,),
+        ).fetchone()
+        return row
+
+
+def update_session(session_id: int, start_dt: datetime, end_dt: datetime) -> None:
+    duration = (end_dt - start_dt).total_seconds()
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE sessions SET start_ts = ?, end_ts = ?, duration_sec = ? WHERE id = ?",
+            (start_dt.isoformat(), end_dt.isoformat(), duration, session_id),
+        )
+
+
+def delete_session(session_id: int) -> bool:
+    with get_conn() as conn:
+        cursor = conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+        return cursor.rowcount > 0
+
+
 def get_sessions_in_range(start: datetime, end: datetime) -> list[sqlite3.Row]:
     with get_conn() as conn:
         return conn.execute(
