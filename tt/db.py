@@ -137,6 +137,50 @@ def delete_session(session_id: int) -> bool:
         return cursor.rowcount > 0
 
 
+def get_projects() -> list[str]:
+    with get_conn() as conn:
+        return [r[0] for r in conn.execute(
+            "SELECT project FROM sessions GROUP BY project ORDER BY MAX(start_ts) DESC"
+        ).fetchall()]
+
+
+def resume_session(session_id: int) -> sqlite3.Row | None:
+    row = get_session_by_id(session_id)
+    if row is None:
+        return None
+    now = datetime.now(timezone.utc)
+    new_duration = (now - datetime.fromisoformat(row["start_ts"])).total_seconds()
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE sessions SET end_ts = ?, duration_sec = ? WHERE id = ?",
+            (now.isoformat(), new_duration, session_id),
+        )
+    return get_session_by_id(session_id)
+
+
+def merge_sessions(id1: int, id2: int, sum_durations: bool = False) -> sqlite3.Row:
+    r1 = get_session_by_id(id1)
+    r2 = get_session_by_id(id2)
+    start = min(r1["start_ts"], r2["start_ts"])
+    end = max(r1["end_ts"], r2["end_ts"])
+    project = r1["project"] if r1["start_ts"] <= r2["start_ts"] else r2["project"]
+    if sum_durations:
+        duration = r1["duration_sec"] + r2["duration_sec"]
+        start_dt = datetime.fromisoformat(start)
+        end_dt = start_dt + timedelta(seconds=duration)
+        end = end_dt.isoformat()
+    else:
+        duration = (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()
+    with get_conn() as conn:
+        cursor = conn.execute(
+            "INSERT INTO sessions (project, start_ts, end_ts, duration_sec) VALUES (?, ?, ?, ?)",
+            (project, start, end, duration),
+        )
+        new_id = cursor.lastrowid
+        conn.execute("DELETE FROM sessions WHERE id IN (?, ?)", (id1, id2))
+    return get_session_by_id(new_id)
+
+
 def get_sessions_in_range(start: datetime, end: datetime) -> list[sqlite3.Row]:
     with get_conn() as conn:
         return conn.execute(

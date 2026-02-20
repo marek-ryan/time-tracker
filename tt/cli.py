@@ -299,6 +299,94 @@ def cmd_export(args: argparse.Namespace) -> None:
     console.print(f"[dim]Exported to[/dim] {output}")
 
 
+def cmd_list(args: argparse.Namespace) -> None:
+    db.init_db()
+    projects = db.get_projects()
+    if not projects:
+        console.print("[dim]No projects yet. Start tracking with tt start <project>.[/dim]")
+        return
+    colors = load_colors()
+    for project in projects:
+        color = colors.get(project, "white")
+        console.print(f"[{color}]{project}[/{color}]")
+
+
+def cmd_resume(args: argparse.Namespace) -> None:
+    db.init_db()
+    active = db.get_active()
+    if active is not None:
+        _err.print(f"[yellow]Session already active:[/yellow] [bold]{active['project']}[/bold]. Stop it first.")
+        sys.exit(1)
+
+    row = _resolve_row(args.row)
+    updated = db.resume_session(row["id"])
+    dur = updated["duration_sec"]
+    h = int(dur) // 3600
+    m = (int(dur) % 3600) // 60
+    end_local = datetime.fromisoformat(updated["end_ts"]).astimezone()
+    console.print(
+        f"[dim]Resumed[/dim] [bold]#{args.row}[/bold] [dim]—[/dim] "
+        f"{updated['project']} extended to {end_local.strftime('%H:%M')} ({h}h {m:02d}m)"
+    )
+
+
+def cmd_merge(args: argparse.Namespace) -> None:
+    db.init_db()
+    if args.row1 == args.row2:
+        _err.print("[red]Cannot merge a row with itself.[/red]")
+        sys.exit(1)
+
+    r1 = _resolve_row(args.row1)
+    r2 = _resolve_row(args.row2)
+
+    if r1["project"] != r2["project"]:
+        console.print(
+            f"[yellow]Warning:[/yellow] merging different projects "
+            f"([bold]{r1['project']}[/bold] + [bold]{r2['project']}[/bold]). Continue? [dim](y/n)[/dim] ",
+            end="",
+        )
+        if input().strip().lower() != "y":
+            console.print("[dim]Cancelled.[/dim]")
+            return
+
+    # Preview
+    start = min(r1["start_ts"], r2["start_ts"])
+    end = max(r1["end_ts"], r2["end_ts"])
+    project = r1["project"] if r1["start_ts"] <= r2["start_ts"] else r2["project"]
+    if args.total:
+        preview_dur = r1["duration_sec"] + r2["duration_sec"]
+    else:
+        preview_dur = (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()
+    ph = int(preview_dur) // 3600
+    pm = (int(preview_dur) % 3600) // 60
+    start_local = datetime.fromisoformat(start).astimezone()
+    end_local = (
+        datetime.fromisoformat(start).astimezone() + timedelta(seconds=preview_dur)
+        if args.total
+        else datetime.fromisoformat(end).astimezone()
+    )
+    console.print(
+        f"Merge [bold]#{args.row1}[/bold] + [bold]#{args.row2}[/bold] → "
+        f"{project} {start_local.strftime('%H:%M')}–{end_local.strftime('%H:%M')} "
+        f"({ph}h {pm:02d}m)? [dim](y/n)[/dim] ",
+        end="",
+    )
+    if input().strip().lower() != "y":
+        console.print("[dim]Cancelled.[/dim]")
+        return
+
+    merged = db.merge_sessions(r1["id"], r2["id"], sum_durations=args.total)
+    dur = merged["duration_sec"]
+    h = int(dur) // 3600
+    m = (int(dur) % 3600) // 60
+    s_local = datetime.fromisoformat(merged["start_ts"]).astimezone()
+    e_local = datetime.fromisoformat(merged["end_ts"]).astimezone()
+    console.print(
+        f"[dim]Merged into[/dim] [bold]{merged['project']}[/bold] "
+        f"{s_local.strftime('%H:%M')}–{e_local.strftime('%H:%M')} ({h}h {m:02d}m)"
+    )
+
+
 def cmd_cancel(args: argparse.Namespace) -> None:
     db.init_db()
     project = db.cancel_session()
@@ -330,6 +418,11 @@ examples:
   tt edit 2 --start 09:00 --end 17:00  Fix both times on row #2
   tt delete 3                        Delete row #3 (with confirmation)
   tt export                          Export markdown to Obsidian vault
+  tt list                            Show all known projects
+  tt resume                          Extend last session's end to now
+  tt resume 2                        Extend row #2's end to now
+  tt merge 1 2                       Merge rows #1 and #2 (start→end span)
+  tt merge 1 2 -t                    Merge rows #1 and #2 (summed durations)
 
 colors:
   Edit ~/.config/tt/config.toml to set project colors.
@@ -395,6 +488,22 @@ colors:
     # cancel
     p_cancel = sub.add_parser("cancel", help="Cancel current session without saving")
     p_cancel.set_defaults(func=cmd_cancel)
+
+    # list
+    p_list = sub.add_parser("list", help="List known projects")
+    p_list.set_defaults(func=cmd_list)
+
+    # resume
+    p_resume = sub.add_parser("resume", help="Extend last stopped session's end time to now")
+    p_resume.add_argument("row", type=int, nargs="?", default=1, help="Row from tt log (default: 1)")
+    p_resume.set_defaults(func=cmd_resume)
+
+    # merge
+    p_merge = sub.add_parser("merge", help="Merge two sessions into one")
+    p_merge.add_argument("row1", type=int, help="First row (from tt log)")
+    p_merge.add_argument("row2", type=int, help="Second row (from tt log)")
+    p_merge.add_argument("-t", "--total", action="store_true", help="Sum durations instead of spanning start→end")
+    p_merge.set_defaults(func=cmd_merge)
 
     args = parser.parse_args()
     args.func(args)
