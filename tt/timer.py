@@ -55,12 +55,15 @@ def run_timer(project: str) -> None:
     sys.stdout.write("\x1b[?1049h\x1b[?25l")
     sys.stdout.flush()
 
+    daily_base = db.get_project_daily_total(project)
+
     tick = 0
     stopped_externally = False
     try:
         while _running:
             elapsed = (datetime.now(timezone.utc) - start_dt).total_seconds()
             hms = fmt_hms(elapsed)
+            daily_hms = fmt_hms(daily_base + elapsed)
 
             height = console.height
             width = console.width
@@ -71,6 +74,7 @@ def run_timer(project: str) -> None:
             proj_text = f"{_BOLD}{ansi_color}{project}{_RESET}"
             time_text = f"{_BOLD}{hms}{_RESET}"
             info_text = f"{_DIM}started {start_str}{_RESET}"
+            today_text = f"{_DIM}today   {daily_hms}{_RESET}"
 
             # Center accounting for invisible ANSI bytes
             def center_ansi(text: str, visible_len: int) -> str:
@@ -83,7 +87,8 @@ def run_timer(project: str) -> None:
             lines.append(center_ansi(proj_text, len(project)) + "\n")
             lines.append(center_ansi(time_text, len(hms)) + "\n")
             lines.append("\n")
-            lines.append(center_ansi(info_text, len(f"started {start_str}")))
+            lines.append(center_ansi(info_text, len(f"started {start_str}")) + "\n")
+            lines.append(center_ansi(today_text, len(f"today   {daily_hms}")))
 
             sys.stdout.write("".join(lines))
             sys.stdout.flush()
@@ -94,6 +99,7 @@ def run_timer(project: str) -> None:
                 if db.get_active() is None:
                     stopped_externally = True
                     break
+                daily_base = db.get_project_daily_total(project)
     finally:
         # Leave alternate screen buffer + show cursor
         sys.stdout.write("\x1b[?1049l\x1b[?25h")

@@ -318,16 +318,19 @@ def cmd_resume(args: argparse.Namespace) -> None:
         _err.print(f"[yellow]Session already active:[/yellow] [bold]{active['project']}[/bold]. Stop it first.")
         sys.exit(1)
 
-    row = _resolve_row(args.row)
-    updated = db.resume_session(row["id"])
-    dur = updated["duration_sec"]
-    h = int(dur) // 3600
-    m = (int(dur) % 3600) // 60
-    end_local = datetime.fromisoformat(updated["end_ts"]).astimezone()
-    console.print(
-        f"[dim]Resumed[/dim] [bold]#{args.row}[/bold] [dim]—[/dim] "
-        f"{updated['project']} extended to {end_local.strftime('%H:%M')} ({h}h {m:02d}m)"
-    )
+    row = db.get_session_by_row(1)
+    if row is None:
+        _err.print("[red]No sessions to resume.[/red]")
+        sys.exit(1)
+
+    result = db.activate_session(row["id"])
+    if result is None:
+        _err.print("[red]Failed to resume session.[/red]")
+        sys.exit(1)
+
+    project, _ = result
+    from tt.timer import run_timer
+    run_timer(project)
 
 
 def cmd_merge(args: argparse.Namespace) -> None:
@@ -419,8 +422,7 @@ examples:
   tt delete 3                        Delete row #3 (with confirmation)
   tt export                          Export markdown to Obsidian vault
   tt list                            Show all known projects
-  tt resume                          Extend last session's end to now
-  tt resume 2                        Extend row #2's end to now
+  tt resume                          Resume last session (live timer, original start time)
   tt merge 1 2                       Merge rows #1 and #2 (start→end span)
   tt merge 1 2 -t                    Merge rows #1 and #2 (summed durations)
 
@@ -494,8 +496,7 @@ colors:
     p_list.set_defaults(func=cmd_list)
 
     # resume
-    p_resume = sub.add_parser("resume", help="Extend last stopped session's end time to now")
-    p_resume.add_argument("row", type=int, nargs="?", default=1, help="Row from tt log (default: 1)")
+    p_resume = sub.add_parser("resume", help="Resume last session with live timer")
     p_resume.set_defaults(func=cmd_resume)
 
     # merge

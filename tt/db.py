@@ -181,6 +181,32 @@ def merge_sessions(id1: int, id2: int, sum_durations: bool = False) -> sqlite3.R
     return get_session_by_id(new_id)
 
 
+def activate_session(session_id: int) -> tuple[str, datetime] | None:
+    """Move a completed session back to active, preserving its original start_ts."""
+    row = get_session_by_id(session_id)
+    if row is None:
+        return None
+    with get_conn() as conn:
+        conn.execute(
+            "INSERT INTO active (id, project, start_ts) VALUES (1, ?, ?)",
+            (row["project"], row["start_ts"]),
+        )
+        conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+    return row["project"], datetime.fromisoformat(row["start_ts"])
+
+
+def get_project_daily_total(project: str) -> float:
+    """Sum of duration_sec for completed sessions of a project today (local day)."""
+    local_midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
+    utc_midnight = local_midnight.astimezone(timezone.utc)
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT COALESCE(SUM(duration_sec), 0) FROM sessions WHERE project = ? AND start_ts >= ?",
+            (project, utc_midnight.isoformat()),
+        ).fetchone()
+        return float(row[0])
+
+
 def get_sessions_in_range(start: datetime, end: datetime) -> list[sqlite3.Row]:
     with get_conn() as conn:
         return conn.execute(
