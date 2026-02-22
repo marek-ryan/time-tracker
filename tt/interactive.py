@@ -20,35 +20,40 @@ TABS = ["Day", "Week", "Month"]
 PERIOD_KEYS = ["day", "week", "month"]
 
 
-def _get_date_ranges() -> dict[str, tuple[datetime, datetime, datetime]]:
-    now = datetime.now(timezone.utc)
-    local_now = now.astimezone()
+def _get_range_for_period(period: str, offset: int) -> tuple[datetime, datetime, datetime]:
+    """Return (start_utc, end_utc, ref_utc) for the given period shifted by offset steps.
 
-    # Day
-    day_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
-    day_start_utc = day_start.astimezone(timezone.utc)
-    day_end_utc = day_start_utc + timedelta(days=1)
+    offset=0 is current period, offset=-1 is previous, etc. Offset must be <= 0.
+    """
+    local_now = datetime.now(timezone.utc).astimezone()
 
-    # Week (Monday start)
-    week_start_local = local_now - timedelta(days=local_now.weekday())
-    week_start_local = week_start_local.replace(hour=0, minute=0, second=0, microsecond=0)
-    week_start_utc = week_start_local.astimezone(timezone.utc)
-    week_end_utc = week_start_utc + timedelta(days=7)
+    if period == "day":
+        day_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
+        day_start += timedelta(days=offset)
+        start_utc = day_start.astimezone(timezone.utc)
+        return start_utc, start_utc + timedelta(days=1), start_utc
 
-    # Month
-    month_start_local = local_now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    month_start_utc = month_start_local.astimezone(timezone.utc)
-    if month_start_local.month == 12:
-        next_month = month_start_local.replace(year=month_start_local.year + 1, month=1)
+    if period == "week":
+        week_start = local_now - timedelta(days=local_now.weekday())
+        week_start = week_start.replace(hour=0, minute=0, second=0, microsecond=0)
+        week_start += timedelta(weeks=offset)
+        start_utc = week_start.astimezone(timezone.utc)
+        return start_utc, start_utc + timedelta(days=7), start_utc
+
+    # month
+    month_start = local_now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    target_month = month_start.month + offset  # offset <= 0
+    target_year = month_start.year
+    while target_month <= 0:
+        target_month += 12
+        target_year -= 1
+    month_start = month_start.replace(year=target_year, month=target_month)
+    start_utc = month_start.astimezone(timezone.utc)
+    if month_start.month == 12:
+        next_month = month_start.replace(year=month_start.year + 1, month=1)
     else:
-        next_month = month_start_local.replace(month=month_start_local.month + 1)
-    month_end_utc = next_month.astimezone(timezone.utc)
-
-    return {
-        "day": (day_start_utc, day_end_utc, day_start_utc),
-        "week": (week_start_utc, week_end_utc, week_start_utc),
-        "month": (month_start_utc, month_end_utc, month_start_utc),
-    }
+        next_month = month_start.replace(month=month_start.month + 1)
+    return start_utc, next_month.astimezone(timezone.utc), start_utc
 
 
 def _render_to_string(period: str, rows: list[sqlite3.Row], colors: dict[str, str], ref_date: datetime, width: int) -> str:
@@ -79,6 +84,10 @@ def _read_key(fd: int) -> str | None:
         return "right"
     if data == b"\x1b[D":
         return "left"
+    if data == b"\x1b[A":
+        return "up"
+    if data == b"\x1b[B":
+        return "down"
     if data[0:1] == b"\x1b":
         return None  # ignore unknown escape sequences
     ch = data[0:1]
@@ -88,6 +97,12 @@ def _read_key(fd: int) -> str | None:
         return "right"
     if ch == b"h":
         return "left"
+    if ch == b"k":
+        return "up"
+    if ch == b"j":
+        return "down"
+    if ch in (b"t", b"T"):
+        return "today"
     if ch in (b"\x03", b"\x04"):  # Ctrl+C, Ctrl+D
         return "quit"
     return None
@@ -101,7 +116,7 @@ def _build_tab_bar(active_idx: int, width: int) -> str:
         else:
             parts.append(f"\x1b[2m {tab} \x1b[0m")
     tab_bar = "  │  ".join(parts)
-    hint = "\x1b[2m← → switch tab    q quit\x1b[0m"
+    hint = "\x1b[2m← → tab    ↑↓ / jk period    t today    q quit\x1b[0m"
     return tab_bar + "    " + hint
 
 
@@ -112,8 +127,7 @@ def interactive_report(initial_period: str = "day", project_filter: str | None =
         # Non-interactive fallback: print the requested period and exit
         con = Console()
         colors = load_colors()
-        ranges = _get_date_ranges()
-        start_utc, end_utc, ref_date = ranges[initial_period]
+        start_utc, end_utc, ref_date = _get_range_for_period(initial_period, 0)
         rows = db.get_sessions_in_range(start_utc, end_utc)
         if project_filter:
             rows = [r for r in rows if r["project"] == project_filter]
@@ -126,6 +140,7 @@ def interactive_report(initial_period: str = "day", project_filter: str | None =
         return
 
     active_idx = PERIOD_KEYS.index(initial_period)
+    offsets = [0, 0, 0]  # per-tab offset; 0 = current period, -1 = previous, etc.
     con = Console()
     fd = sys.stdin.fileno()
     old_settings = termios.tcgetattr(fd)
@@ -152,9 +167,8 @@ def interactive_report(initial_period: str = "day", project_filter: str | None =
             if need_redraw:
                 width = con.width
                 colors = load_colors()
-                ranges = _get_date_ranges()
                 period = PERIOD_KEYS[active_idx]
-                start_utc, end_utc, ref_date = ranges[period]
+                start_utc, end_utc, ref_date = _get_range_for_period(period, offsets[active_idx])
                 rows = db.get_sessions_in_range(start_utc, end_utc)
                 if project_filter:
                     rows = [r for r in rows if r["project"] == project_filter]
@@ -185,6 +199,17 @@ def interactive_report(initial_period: str = "day", project_filter: str | None =
             elif key == "left":
                 active_idx = (active_idx - 1) % len(TABS)
                 need_redraw = True
+            elif key == "down":
+                offsets[active_idx] -= 1
+                need_redraw = True
+            elif key == "up":
+                if offsets[active_idx] < 0:
+                    offsets[active_idx] += 1
+                    need_redraw = True
+            elif key == "today":
+                if offsets[active_idx] != 0:
+                    offsets[active_idx] = 0
+                    need_redraw = True
     finally:
         termios.tcsetattr(fd, termios.TCSADRAIN, old_settings)
         sys.stdout.write("\x1b[?1049l\x1b[?25h")
