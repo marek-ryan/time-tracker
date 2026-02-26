@@ -55,6 +55,8 @@ def render_log(rows: list[sqlite3.Row], colors: dict[str, str]) -> None:
         console.print("[dim]No sessions found.[/dim]")
         return
 
+    has_notes = any(row["note"] for row in rows)
+
     table = Table(show_header=True, header_style="bold", box=None, padding=(0, 2))
     table.add_column("#", style="dim", justify="right")
     table.add_column("Date", style="dim")
@@ -62,20 +64,25 @@ def render_log(rows: list[sqlite3.Row], colors: dict[str, str]) -> None:
     table.add_column("Start")
     table.add_column("End")
     table.add_column("Duration", justify="right")
+    if has_notes:
+        table.add_column("Note", style="dim")
 
     for i, row in enumerate(rows, 1):
         start_dt = to_local(datetime.fromisoformat(row["start_ts"]))
         end_dt = to_local(datetime.fromisoformat(row["end_ts"]))
         project = row["project"]
         color = get_project_color(project, colors)
-        table.add_row(
+        row_data = [
             str(i),
             start_dt.strftime("%Y-%m-%d"),
             Text(project, style=color),
             start_dt.strftime("%H:%M"),
             end_dt.strftime("%H:%M"),
             fmt_duration(row["duration_sec"]),
-        )
+        ]
+        if has_notes:
+            row_data.append(row["note"] or "")
+        table.add_row(*row_data)
 
     console.print(table)
 

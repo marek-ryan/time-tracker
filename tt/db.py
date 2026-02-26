@@ -37,6 +37,12 @@ def init_db() -> None:
                 start_ts TEXT NOT NULL
             );
         """)
+        # Migration: add note column to existing tables
+        for table in ("sessions", "active"):
+            try:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN note TEXT")
+            except sqlite3.OperationalError:
+                pass  # column already exists
 
 
 def get_active() -> sqlite3.Row | None:
@@ -44,13 +50,13 @@ def get_active() -> sqlite3.Row | None:
         return conn.execute("SELECT * FROM active WHERE id = 1").fetchone()
 
 
-def start_session(project: str) -> datetime:
+def start_session(project: str, note: str | None = None) -> datetime:
     now = datetime.now(timezone.utc)
     ts = now.isoformat()
     with get_conn() as conn:
         conn.execute(
-            "INSERT INTO active (id, project, start_ts) VALUES (1, ?, ?)",
-            (project, ts),
+            "INSERT INTO active (id, project, start_ts, note) VALUES (1, ?, ?, ?)",
+            (project, ts, note),
         )
     return now
 
@@ -62,14 +68,15 @@ def stop_session() -> tuple[str, datetime, datetime, float] | None:
 
     project = row["project"]
     start_ts = row["start_ts"]
+    note = row["note"]
     start_dt = datetime.fromisoformat(start_ts)
     end_dt = datetime.now(timezone.utc)
     duration = (end_dt - start_dt).total_seconds()
 
     with get_conn() as conn:
         conn.execute(
-            "INSERT INTO sessions (project, start_ts, end_ts, duration_sec) VALUES (?, ?, ?, ?)",
-            (project, start_ts, end_dt.isoformat(), duration),
+            "INSERT INTO sessions (project, start_ts, end_ts, duration_sec, note) VALUES (?, ?, ?, ?, ?)",
+            (project, start_ts, end_dt.isoformat(), duration, note),
         )
         conn.execute("DELETE FROM active WHERE id = 1")
 
@@ -98,12 +105,12 @@ def get_sessions(days: int) -> list[sqlite3.Row]:
         ).fetchall()
 
 
-def add_session(project: str, start_dt: datetime, end_dt: datetime) -> int:
+def add_session(project: str, start_dt: datetime, end_dt: datetime, note: str | None = None) -> int:
     duration = (end_dt - start_dt).total_seconds()
     with get_conn() as conn:
         cursor = conn.execute(
-            "INSERT INTO sessions (project, start_ts, end_ts, duration_sec) VALUES (?, ?, ?, ?)",
-            (project, start_dt.isoformat(), end_dt.isoformat(), duration),
+            "INSERT INTO sessions (project, start_ts, end_ts, duration_sec, note) VALUES (?, ?, ?, ?, ?)",
+            (project, start_dt.isoformat(), end_dt.isoformat(), duration, note),
         )
         return cursor.lastrowid
 
@@ -122,13 +129,19 @@ def get_session_by_row(row_num: int) -> sqlite3.Row | None:
         return row
 
 
-def update_session(session_id: int, start_dt: datetime, end_dt: datetime) -> None:
+def update_session(session_id: int, start_dt: datetime, end_dt: datetime, note: str | None = None) -> None:
     duration = (end_dt - start_dt).total_seconds()
     with get_conn() as conn:
-        conn.execute(
-            "UPDATE sessions SET start_ts = ?, end_ts = ?, duration_sec = ? WHERE id = ?",
-            (start_dt.isoformat(), end_dt.isoformat(), duration, session_id),
-        )
+        if note is not None:
+            conn.execute(
+                "UPDATE sessions SET start_ts = ?, end_ts = ?, duration_sec = ?, note = ? WHERE id = ?",
+                (start_dt.isoformat(), end_dt.isoformat(), duration, note, session_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE sessions SET start_ts = ?, end_ts = ?, duration_sec = ? WHERE id = ?",
+                (start_dt.isoformat(), end_dt.isoformat(), duration, session_id),
+            )
 
 
 def delete_session(session_id: int) -> bool:
@@ -188,8 +201,8 @@ def activate_session(session_id: int) -> tuple[str, datetime] | None:
         return None
     with get_conn() as conn:
         conn.execute(
-            "INSERT INTO active (id, project, start_ts) VALUES (1, ?, ?)",
-            (row["project"], row["start_ts"]),
+            "INSERT INTO active (id, project, start_ts, note) VALUES (1, ?, ?, ?)",
+            (row["project"], row["start_ts"], row["note"]),
         )
         conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
     return row["project"], datetime.fromisoformat(row["start_ts"])

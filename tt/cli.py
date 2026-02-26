@@ -34,7 +34,7 @@ def cmd_start(args: argparse.Namespace) -> None:
     colors = load_colors()
     colors = assign_color(project, colors)
 
-    db.start_session(project)
+    db.start_session(project, note=args.note)
 
     from tt.timer import run_timer
     run_timer(project)
@@ -97,7 +97,7 @@ def cmd_add(args: argparse.Namespace) -> None:
     colors = load_colors()
     colors = assign_color(args.project, colors)
 
-    session_id = db.add_session(args.project, start_utc, end_utc)
+    session_id = db.add_session(args.project, start_utc, end_utc, note=args.note)
     duration = (end_utc - start_utc).total_seconds()
     h = int(duration) // 3600
     m = (int(duration) % 3600) // 60
@@ -129,7 +129,7 @@ def cmd_edit(args: argparse.Namespace) -> None:
         _err.print("[red]End time must be after start time.[/red]")
         sys.exit(1)
 
-    db.update_session(row["id"], start_dt, end_dt)
+    db.update_session(row["id"], start_dt, end_dt, note=args.note)
     duration = (end_dt - start_dt).total_seconds()
     h = int(duration) // 3600
     m = (int(duration) % 3600) // 60
@@ -216,6 +216,7 @@ def _md_week_sessions(rows: list, week_start_utc: datetime) -> str:
             days[offset].append(row)
 
     day_names = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+    has_notes = any(row["note"] for day_rows in days.values() for row in day_rows)
     lines = ["### Sessions\n"]
 
     for offset in range(7):
@@ -223,16 +224,22 @@ def _md_week_sessions(rows: list, week_start_utc: datetime) -> str:
             continue
         day_date = week_start_local + timedelta(days=offset)
         lines.append(f"**{day_names[offset]}** ({day_date.strftime('%b %d')})\n")
-        lines.append("| Project | Start | End | Duration |")
-        lines.append("|---|---|---|---|")
+        if has_notes:
+            lines.append("| Project | Start | End | Duration | Note |")
+            lines.append("|---|---|---|---|---|")
+        else:
+            lines.append("| Project | Start | End | Duration |")
+            lines.append("|---|---|---|---|")
         day_total = 0.0
         for row in sorted(days[offset], key=lambda r: r["start_ts"]):
             s = to_local(datetime.fromisoformat(row["start_ts"]))
             e = to_local(datetime.fromisoformat(row["end_ts"]))
             dur = row["duration_sec"]
             day_total += dur
-            lines.append(f"| {row['project']} | {s.strftime('%H:%M')} | {e.strftime('%H:%M')} | {_fmt_dur(dur)} |")
-        lines.append(f"| | | **Total** | **{_fmt_dur(day_total)}** |")
+            note_col = f" {row['note'] or ''} |" if has_notes else ""
+            lines.append(f"| {row['project']} | {s.strftime('%H:%M')} | {e.strftime('%H:%M')} | {_fmt_dur(dur)} |{note_col}")
+        total_pad = " |" if has_notes else ""
+        lines.append(f"| | | **Total** | **{_fmt_dur(day_total)}** |{total_pad}")
         lines.append("")
 
     return "\n".join(lines)
@@ -407,6 +414,7 @@ def main() -> None:
         epilog="""\
 examples:
   tt start myproject                 Start tracking (live timer in terminal)
+  tt start myproject -n "auth flow"  Start with a note
   tt stop                            Stop current session from any terminal
   tt status                          Show active project + elapsed time
   tt cancel                          Discard current session without saving
@@ -416,8 +424,10 @@ examples:
   tt report -p week                  Open report on week tab
   tt report -p month --project X     Open report filtered to one project
   tt add Blog --start 09:00 --end 12:30              Add session for today
+  tt add Blog --start 09:00 --end 12:30 -n "meeting" Add session with note
   tt add Blog --start 09:00 --end 12:30 --date 2026-02-18  Add past session
   tt edit 1 --end 22:00              Fix end time on row #1 (most recent)
+  tt edit 1 -n "updated note"        Update note on row #1
   tt edit 2 --start 09:00 --end 17:00  Fix both times on row #2
   tt delete 3                        Delete row #3 (with confirmation)
   tt export                          Export markdown to Obsidian vault
@@ -436,6 +446,7 @@ colors:
     # start
     p_start = sub.add_parser("start", help="Start tracking a project")
     p_start.add_argument("project", help="Project name")
+    p_start.add_argument("-n", "--note", default=None, metavar="TEXT", help="What you're working on")
     p_start.set_defaults(func=cmd_start)
 
     # stop
@@ -468,6 +479,7 @@ colors:
     p_add.add_argument("--start", required=True, metavar="HH:MM", help="Start time")
     p_add.add_argument("--end", required=True, metavar="HH:MM", help="End time")
     p_add.add_argument("--date", default=None, metavar="YYYY-MM-DD", help="Date (default: today)")
+    p_add.add_argument("-n", "--note", default=None, metavar="TEXT", help="Session note")
     p_add.set_defaults(func=cmd_add)
 
     # edit
@@ -475,6 +487,7 @@ colors:
     p_edit.add_argument("row", type=int, help="Row number from tt log (1 = most recent)")
     p_edit.add_argument("--start", default=None, metavar="HH:MM", help="New start time")
     p_edit.add_argument("--end", default=None, metavar="HH:MM", help="New end time")
+    p_edit.add_argument("-n", "--note", default=None, metavar="TEXT", help="Session note")
     p_edit.set_defaults(func=cmd_edit)
 
     # delete
