@@ -1,0 +1,64 @@
+from __future__ import annotations
+
+from textual.app import ComposeResult
+from textual.binding import Binding
+from textual.containers import Vertical
+from textual.screen import ModalScreen
+from textual.widgets import Static
+
+
+HELP_TEXT = """\
+[bold]Global[/bold]
+  [cyan]1 2 3 4[/cyan]      Focus panel
+  [cyan]Tab[/cyan]          Next panel
+  [cyan]s[/cyan]            Start new session
+  [cyan]?[/cyan]            Toggle help
+  [cyan]q[/cyan]            Quit
+
+[bold]Log panel  (focus with 2)[/bold]
+  [cyan]j / ↓   k / ↑[/cyan]    Navigate
+  [cyan]g[/cyan]            Top        [cyan]G[/cyan]  Bottom
+  [cyan]e[/cyan]            Edit selected session
+  [cyan]d[/cyan]            Delete selected / marked
+  [cyan]Space[/cyan]        Toggle multi-select mark
+  [cyan]m[/cyan]            Merge marked sessions (2+)
+  [cyan]r[/cyan]            Resume selected session
+  [cyan]/[/cyan]            Filter by project / note
+  [cyan]Esc[/cyan]          Clear selection / filter
+
+[bold]Timers panel  (focus with 1)[/bold]
+  [cyan]j / k[/cyan]        Select timer
+  [cyan]x[/cyan]            Stop selected timer
+
+[bold]Projects panel  (focus with 3)[/bold]
+  [cyan]j / k[/cyan]        Navigate
+  [cyan]Enter / l[/cyan]    Filter log & report by project
+  [cyan]s[/cyan]            Start session for selected project
+  [cyan]Esc[/cyan]          Clear filter
+
+[bold]Report panel  (focus with 4)[/bold]
+  [cyan]j / k[/cyan]        Scroll
+
+[bold]Modals[/bold]
+  [cyan]Tab[/cyan]          Next field
+  [cyan]Enter[/cyan]        Confirm / save
+  [cyan]Esc[/cyan]          Cancel"""
+
+
+class HelpModal(ModalScreen):
+    BINDINGS = [
+        Binding("escape", "dismiss_modal", "Close", show=True),
+        Binding("question_mark", "dismiss_modal", "Close", show=False),
+    ]
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="help-dialog"):
+            yield Static("[bold]Keybindings[/bold]", id="modal-title")
+            yield Static(HELP_TEXT, id="help-content")
+            yield Static("[dim]? / Esc — close[/dim]", id="modal-hint")
+
+    def on_mount(self) -> None:
+        self.focus()
+
+    def action_dismiss_modal(self) -> None:
+        self.dismiss()

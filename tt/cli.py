@@ -19,30 +19,30 @@ _err = Console(stderr=True)
 
 def cmd_start(args: argparse.Namespace) -> None:
     db.init_db()
-    active = db.get_active()
-    if active is not None:
-        elapsed = (datetime.now(timezone.utc) - datetime.fromisoformat(active["start_ts"])).total_seconds()
-        h = int(elapsed) // 3600
-        m = (int(elapsed) % 3600) // 60
-        _err.print(
-            f"[yellow]Already tracking[/yellow] [bold]{active['project']}[/bold] "
-            f"({h}h {m:02d}m elapsed). Stop it first with [bold]tt stop[/bold]."
-        )
-        sys.exit(1)
-
     project = args.project
     colors = load_colors()
     colors = assign_color(project, colors)
 
-    db.start_session(project, note=args.note)
+    session_id, _ = db.start_session(project, note=args.note)
 
     from tt.timer import run_timer
-    run_timer(project)
+    run_timer(project, session_id)
 
 
 def cmd_stop(args: argparse.Namespace) -> None:
     db.init_db()
-    result = db.stop_session()
+    active_sessions = db.get_all_active()
+    if not active_sessions:
+        _err.print("[red]No active session.[/red]")
+        sys.exit(1)
+
+    if len(active_sessions) == 1:
+        result = db.stop_session(active_sessions[0]["id"])
+    else:
+        # Multiple active: show list and stop most recent
+        console.print(f"[yellow]{len(active_sessions)} active sessions. Stopping most recent.[/yellow]")
+        result = db.stop_session(active_sessions[-1]["id"])
+
     if result is None:
         _err.print("[red]No active session.[/red]")
         sys.exit(1)
@@ -54,14 +54,15 @@ def cmd_stop(args: argparse.Namespace) -> None:
 
 def cmd_status(args: argparse.Namespace) -> None:
     db.init_db()
-    active = db.get_active()
-    if active is None:
+    active_sessions = db.get_all_active()
+    if not active_sessions:
         console.print("[dim]No active session.[/dim]")
         return
 
     colors = load_colors()
-    start_dt = datetime.fromisoformat(active["start_ts"])
-    render_status(active["project"], start_dt, colors)
+    for active in active_sessions:
+        start_dt = datetime.fromisoformat(active["start_ts"])
+        render_status(active["project"], start_dt, colors)
 
 
 def cmd_log(args: argparse.Namespace) -> None:
@@ -207,7 +208,6 @@ def _md_week_sessions(rows: list, week_start_utc: datetime) -> str:
     from tt.display import to_local
     week_start_local = to_local(week_start_utc).date()
 
-    # Group by day
     days: dict[int, list] = defaultdict(list)
     for row in rows:
         start_local = to_local(datetime.fromisoformat(row["start_ts"]))
@@ -251,28 +251,25 @@ def cmd_export(args: argparse.Namespace) -> None:
     now = datetime.now(timezone.utc)
     local_now = now.astimezone()
 
-    # Check for active session
-    active = db.get_active()
+    active_sessions = db.get_all_active()
     active_project = None
     active_elapsed = 0.0
-    if active:
+    if active_sessions:
+        active = active_sessions[0]
         active_project = active["project"]
         active_elapsed = (now - datetime.fromisoformat(active["start_ts"])).total_seconds()
 
-    # Today
     day_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
     day_start_utc = day_start.astimezone(timezone.utc)
     day_end_utc = day_start_utc + timedelta(days=1)
     day_rows = db.get_sessions_in_range(day_start_utc, day_end_utc)
 
-    # This week
     week_start = local_now - timedelta(days=local_now.weekday())
     week_start = week_start.replace(hour=0, minute=0, second=0, microsecond=0)
     week_start_utc = week_start.astimezone(timezone.utc)
     week_end_utc = week_start_utc + timedelta(days=7)
     week_rows = db.get_sessions_in_range(week_start_utc, week_end_utc)
 
-    # This month
     month_start = local_now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     month_start_utc = month_start.astimezone(timezone.utc)
     if month_start.month == 12:
@@ -282,9 +279,8 @@ def cmd_export(args: argparse.Namespace) -> None:
     month_end_utc = next_month.astimezone(timezone.utc)
     month_rows = db.get_sessions_in_range(month_start_utc, month_end_utc)
 
-    # Build markdown
     md = []
-    md.append(f"# Time Tracking\n")
+    md.append("# Time Tracking\n")
     md.append(f"*Updated: {local_now.strftime('%Y-%m-%d %H:%M')}*\n")
 
     if active_project:
@@ -297,7 +293,6 @@ def cmd_export(args: argparse.Namespace) -> None:
 
     content = "\n".join(md)
 
-    # Atomic write
     output.parent.mkdir(parents=True, exist_ok=True)
     tmp = output.with_suffix(".md.tmp")
     tmp.write_text(content, encoding="utf-8")
@@ -320,11 +315,6 @@ def cmd_list(args: argparse.Namespace) -> None:
 
 def cmd_resume(args: argparse.Namespace) -> None:
     db.init_db()
-    active = db.get_active()
-    if active is not None:
-        _err.print(f"[yellow]Session already active:[/yellow] [bold]{active['project']}[/bold]. Stop it first.")
-        sys.exit(1)
-
     row = db.get_session_by_row(1)
     if row is None:
         _err.print("[red]No sessions to resume.[/red]")
@@ -335,9 +325,9 @@ def cmd_resume(args: argparse.Namespace) -> None:
         _err.print("[red]Failed to resume session.[/red]")
         sys.exit(1)
 
-    project, _ = result
+    project, _, session_id = result
     from tt.timer import run_timer
-    run_timer(project)
+    run_timer(project, session_id)
 
 
 def cmd_merge(args: argparse.Namespace) -> None:
@@ -359,7 +349,6 @@ def cmd_merge(args: argparse.Namespace) -> None:
             console.print("[dim]Cancelled.[/dim]")
             return
 
-    # Preview
     start = min(r1["start_ts"], r2["start_ts"])
     end = max(r1["end_ts"], r2["end_ts"])
     project = r1["project"] if r1["start_ts"] <= r2["start_ts"] else r2["project"]
@@ -399,11 +388,18 @@ def cmd_merge(args: argparse.Namespace) -> None:
 
 def cmd_cancel(args: argparse.Namespace) -> None:
     db.init_db()
-    project = db.cancel_session()
-    if project is None:
+    active_sessions = db.get_all_active()
+    if not active_sessions:
         _err.print("[red]No active session to cancel.[/red]")
         sys.exit(1)
+    project = db.cancel_session(active_sessions[-1]["id"])
     console.print(f"[dim]Cancelled session for[/dim] [bold]{project}[/bold][dim]. Not saved.[/dim]")
+
+
+def cmd_tui(args: argparse.Namespace) -> None:
+    db.init_db()
+    from tt.tui.app import TimeTrackerApp
+    TimeTrackerApp().run()
 
 
 def main() -> None:
@@ -413,35 +409,35 @@ def main() -> None:
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""\
 examples:
-  tt start myproject                 Start tracking (live timer in terminal)
-  tt start myproject -n "auth flow"  Start with a note
-  tt stop                            Stop current session from any terminal
-  tt status                          Show active project + elapsed time
-  tt cancel                          Discard current session without saving
-  tt log                             Sessions from last 7 days
-  tt log -d 30                       Sessions from last 30 days
-  tt report                          Interactive report (switch tabs with ← →)
-  tt report -p week                  Open report on week tab
-  tt report -p month --project X     Open report filtered to one project
+  tt                                   Launch interactive TUI
+  tt start myproject                   Start tracking (live timer in terminal)
+  tt start myproject -n "auth flow"    Start with a note
+  tt stop                              Stop current session from any terminal
+  tt status                            Show active project + elapsed time
+  tt cancel                            Discard current session without saving
+  tt log                               Sessions from last 7 days
+  tt log -d 30                         Sessions from last 30 days
+  tt report                            Interactive report (switch tabs with ← →)
+  tt report -p week                    Open report on week tab
+  tt report -p month --project X       Open report filtered to one project
   tt add Blog --start 09:00 --end 12:30              Add session for today
   tt add Blog --start 09:00 --end 12:30 -n "meeting" Add session with note
   tt add Blog --start 09:00 --end 12:30 --date 2026-02-18  Add past session
-  tt edit 1 --end 22:00              Fix end time on row #1 (most recent)
-  tt edit 1 -n "updated note"        Update note on row #1
+  tt edit 1 --end 22:00                Fix end time on row #1 (most recent)
+  tt edit 1 -n "updated note"          Update note on row #1
   tt edit 2 --start 09:00 --end 17:00  Fix both times on row #2
-  tt delete 3                        Delete row #3 (with confirmation)
-  tt export                          Export markdown to Obsidian vault
-  tt list                            Show all known projects
-  tt resume                          Resume last session (live timer, original start time)
-  tt merge 1 2                       Merge rows #1 and #2 (start→end span)
-  tt merge 1 2 -t                    Merge rows #1 and #2 (summed durations)
+  tt delete 3                          Delete row #3 (with confirmation)
+  tt export                            Export markdown to Obsidian vault
+  tt list                              Show all known projects
+  tt resume                            Resume last session (live timer, original start time)
+  tt merge 1 2                         Merge rows #1 and #2 (start→end span)
+  tt merge 1 2 -t                      Merge rows #1 and #2 (summed durations)
 
 colors:
   Edit ~/.config/tt/config.toml to set project colors.
   New projects get auto-assigned colors on first start.""",
     )
     sub = parser.add_subparsers(dest="command", metavar="COMMAND")
-    sub.required = True
 
     # start
     p_start = sub.add_parser("start", help="Start tracking a project")
@@ -519,7 +515,19 @@ colors:
     p_merge.add_argument("-t", "--total", action="store_true", help="Sum durations instead of spanning start→end")
     p_merge.set_defaults(func=cmd_merge)
 
+    # tui
+    p_tui = sub.add_parser("tui", help="Launch interactive TUI (default with no args)")
+    p_tui.set_defaults(func=cmd_tui)
+
     args = parser.parse_args()
+
+    # No subcommand → launch TUI
+    if args.command is None:
+        db.init_db()
+        from tt.tui.app import TimeTrackerApp
+        TimeTrackerApp().run()
+        return
+
     args.func(args)
 
 

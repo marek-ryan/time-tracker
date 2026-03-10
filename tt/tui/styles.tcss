@@ -1,0 +1,219 @@
+/* ── Layout ───────────────────────────────────────────────────────────────── */
+
+Screen {
+    background: #1c1c1c;
+    layout: vertical;
+}
+
+#main-layout {
+    height: 1fr;
+    layout: horizontal;
+}
+
+#left-column {
+    width: 36;
+    min-width: 28;
+    layout: vertical;
+    height: 1fr;
+}
+
+#log-panel {
+    width: 1fr;
+    height: 1fr;
+    border: solid #444444;
+    border-title-align: left;
+    padding: 0 1;
+}
+
+/* ── Left column panels ───────────────────────────────────────────────────── */
+
+#timers-panel {
+    height: auto;
+    min-height: 4;
+    max-height: 8;
+    border: solid #444444;
+    border-title-align: left;
+    padding: 0 1;
+}
+
+#projects-panel {
+    height: 1fr;
+    border: solid #444444;
+    border-title-align: left;
+    padding: 0 1;
+    overflow-y: auto;
+}
+
+#report-panel {
+    height: 1fr;
+    border: solid #444444;
+    border-title-align: left;
+    padding: 0 1;
+    overflow-y: auto;
+}
+
+/* ── Focus styling (LazyGit-inspired: bright border on active panel) ──────── */
+
+#timers-panel:focus {
+    border: solid $accent;
+    border-title-color: $accent;
+}
+
+#projects-panel:focus {
+    border: solid $accent;
+    border-title-color: $accent;
+}
+
+#report-panel:focus {
+    border: solid $accent;
+    border-title-color: $accent;
+}
+
+#log-panel:focus-within {
+    border: solid $accent;
+    border-title-color: $accent;
+}
+
+/* ── Log panel internals ──────────────────────────────────────────────────── */
+
+#log-filter-input {
+    dock: top;
+    height: 1;
+    border: none;
+    background: #2a2a2a;
+    color: $text;
+    padding: 0 1;
+    margin-bottom: 1;
+}
+
+DataTable {
+    height: 1fr;
+    background: transparent;
+}
+
+DataTable > .datatable--cursor {
+    background: #2e4a6e;
+    color: $text;
+}
+
+DataTable > .datatable--header {
+    background: #252525;
+    color: $text-muted;
+    text-style: bold;
+}
+
+DataTable > .datatable--odd-row {
+    background: transparent;
+}
+
+DataTable > .datatable--even-row {
+    background: #222222;
+}
+
+/* ── Footer ───────────────────────────────────────────────────────────────── */
+
+Footer {
+    height: 1;
+    background: #252525;
+    color: $text-muted;
+}
+
+Footer > .footer--key {
+    background: #3a3a3a;
+    color: $accent;
+    text-style: bold;
+}
+
+/* ── Modal dialogs ────────────────────────────────────────────────────────── */
+
+ModalScreen {
+    align: center middle;
+    background: rgba(0, 0, 0, 0.7);
+}
+
+#start-dialog,
+#edit-dialog,
+#delete-dialog,
+#merge-dialog,
+#help-dialog {
+    width: 56;
+    height: auto;
+    max-height: 90%;
+    background: #252525;
+    border: thick $accent;
+    padding: 1 2;
+}
+
+#help-dialog {
+    width: 60;
+}
+
+#modal-title {
+    text-style: bold;
+    color: $accent;
+    margin-bottom: 1;
+}
+
+.field-label {
+    color: $text-muted;
+    margin-top: 1;
+}
+
+Input {
+    background: #333333;
+    border: tall #555555;
+    color: $text;
+    margin-bottom: 0;
+}
+
+Input:focus {
+    border: tall $accent;
+}
+
+#project-list {
+    height: auto;
+    max-height: 6;
+    background: #2a2a2a;
+    border: solid #444444;
+    margin-bottom: 1;
+}
+
+ListView > ListItem {
+    padding: 0 1;
+}
+
+ListView > ListItem:hover {
+    background: #2e4a6e;
+}
+
+ListView > ListItem.--highlight {
+    background: #2e4a6e;
+}
+
+#error-label {
+    height: 1;
+    margin-top: 1;
+}
+
+#warning-label {
+    margin: 1 0;
+}
+
+.session-row {
+    color: $text-muted;
+    padding: 0 1;
+}
+
+#modal-hint {
+    margin-top: 1;
+    color: $text-muted;
+}
+
+#help-content {
+    margin: 1 0;
+}
+
+#mode-label {
+    margin: 1 0;
+    color: $text;
+}

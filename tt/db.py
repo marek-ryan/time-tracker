@@ -21,7 +21,8 @@ def get_conn() -> sqlite3.Connection:
 
 
 def init_db() -> None:
-    with get_conn() as conn:
+    conn = get_conn()
+    try:
         conn.executescript("""
             CREATE TABLE IF NOT EXISTS sessions (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -37,68 +38,149 @@ def init_db() -> None:
                 start_ts TEXT NOT NULL
             );
         """)
-        # Migration: add note column to existing tables
+        # Migration: add note column
         for table in ("sessions", "active"):
             try:
                 conn.execute(f"ALTER TABLE {table} ADD COLUMN note TEXT")
+                conn.commit()
             except sqlite3.OperationalError:
-                pass  # column already exists
+                pass
+        # Migration: remove CHECK (id = 1) to support multiple concurrent sessions
+        _migrate_active_multi_session(conn)
+    finally:
+        conn.close()
 
+
+def _migrate_active_multi_session(conn: sqlite3.Connection) -> None:
+    row = conn.execute(
+        "SELECT sql FROM sqlite_master WHERE type='table' AND name='active'"
+    ).fetchone()
+    if row is None or "CHECK" not in row[0].upper():
+        return
+    conn.executescript("""
+        CREATE TABLE active_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            project TEXT NOT NULL,
+            start_ts TEXT NOT NULL,
+            note TEXT
+        );
+        INSERT INTO active_new (project, start_ts, note)
+            SELECT project, start_ts, note FROM active;
+        DROP TABLE active;
+        ALTER TABLE active_new RENAME TO active;
+    """)
+
+
+# ── Active session queries ─────────────────────────────────────────────────────
 
 def get_active() -> sqlite3.Row | None:
+    """Return the most recently started active session, or None. Backward-compat."""
     with get_conn() as conn:
-        return conn.execute("SELECT * FROM active WHERE id = 1").fetchone()
+        return conn.execute(
+            "SELECT * FROM active ORDER BY id DESC LIMIT 1"
+        ).fetchone()
 
 
-def start_session(project: str, note: str | None = None) -> datetime:
+def get_all_active() -> list[sqlite3.Row]:
+    """Return all active sessions ordered by start time."""
+    with get_conn() as conn:
+        return conn.execute(
+            "SELECT * FROM active ORDER BY start_ts ASC"
+        ).fetchall()
+
+
+def get_active_by_id(session_id: int) -> sqlite3.Row | None:
+    with get_conn() as conn:
+        return conn.execute(
+            "SELECT * FROM active WHERE id = ?", (session_id,)
+        ).fetchone()
+
+
+def start_session(project: str, note: str | None = None) -> tuple[int, datetime]:
+    """Insert into active table. Returns (row_id, start_ts_utc)."""
     now = datetime.now(timezone.utc)
     ts = now.isoformat()
     with get_conn() as conn:
-        conn.execute(
-            "INSERT INTO active (id, project, start_ts, note) VALUES (1, ?, ?, ?)",
+        cursor = conn.execute(
+            "INSERT INTO active (project, start_ts, note) VALUES (?, ?, ?)",
             (project, ts, note),
         )
-    return now
+        return cursor.lastrowid, now
 
 
-def stop_session() -> tuple[str, datetime, datetime, float] | None:
-    row = get_active()
-    if row is None:
-        return None
-
-    project = row["project"]
-    start_ts = row["start_ts"]
-    note = row["note"]
-    start_dt = datetime.fromisoformat(start_ts)
-    end_dt = datetime.now(timezone.utc)
-    duration = (end_dt - start_dt).total_seconds()
-
+def stop_session(session_id: int | None = None) -> tuple[str, datetime, datetime, float] | None:
+    """Stop a specific active session (or most recent if session_id is None)."""
     with get_conn() as conn:
+        if session_id is not None:
+            row = conn.execute(
+                "SELECT * FROM active WHERE id = ?", (session_id,)
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT * FROM active ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+
+        if row is None:
+            return None
+
+        project = row["project"]
+        start_ts = row["start_ts"]
+        note = row["note"]
+        start_dt = datetime.fromisoformat(start_ts)
+        end_dt = datetime.now(timezone.utc)
+        duration = (end_dt - start_dt).total_seconds()
+        row_id = row["id"]
+
         conn.execute(
             "INSERT INTO sessions (project, start_ts, end_ts, duration_sec, note) VALUES (?, ?, ?, ?, ?)",
             (project, start_ts, end_dt.isoformat(), duration, note),
         )
-        conn.execute("DELETE FROM active WHERE id = 1")
+        conn.execute("DELETE FROM active WHERE id = ?", (row_id,))
 
     return project, start_dt, end_dt, duration
 
 
-def cancel_session() -> str | None:
-    row = get_active()
-    if row is None:
-        return None
-    project = row["project"]
+def stop_all_sessions() -> list[tuple[str, datetime, datetime, float]]:
+    """Stop all active sessions. Returns list of (project, start, end, duration)."""
+    results = []
+    for row in get_all_active():
+        result = stop_session(row["id"])
+        if result:
+            results.append(result)
+    return results
+
+
+def cancel_session(session_id: int | None = None) -> str | None:
+    """Cancel an active session without saving (most recent if session_id is None)."""
     with get_conn() as conn:
-        conn.execute("DELETE FROM active WHERE id = 1")
-    return project
+        if session_id is not None:
+            row = conn.execute(
+                "SELECT * FROM active WHERE id = ?", (session_id,)
+            ).fetchone()
+        else:
+            row = conn.execute(
+                "SELECT * FROM active ORDER BY id DESC LIMIT 1"
+            ).fetchone()
+
+        if row is None:
+            return None
+        conn.execute("DELETE FROM active WHERE id = ?", (row["id"],))
+        return row["project"]
 
 
-def get_sessions(days: int) -> list[sqlite3.Row]:
+# ── Session queries ────────────────────────────────────────────────────────────
+
+def get_sessions(days: int, project: str | None = None) -> list[sqlite3.Row]:
     cutoff = datetime.now(timezone.utc).replace(
         hour=0, minute=0, second=0, microsecond=0
     )
     cutoff -= timedelta(days=days - 1)
     with get_conn() as conn:
+        if project:
+            return conn.execute(
+                "SELECT * FROM sessions WHERE start_ts >= ? AND project = ? ORDER BY start_ts DESC",
+                (cutoff.isoformat(), project),
+            ).fetchall()
         return conn.execute(
             "SELECT * FROM sessions WHERE start_ts >= ? ORDER BY start_ts DESC",
             (cutoff.isoformat(),),
@@ -117,19 +199,21 @@ def add_session(project: str, start_dt: datetime, end_dt: datetime, note: str | 
 
 def get_session_by_id(session_id: int) -> sqlite3.Row | None:
     with get_conn() as conn:
-        return conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
+        return conn.execute(
+            "SELECT * FROM sessions WHERE id = ?", (session_id,)
+        ).fetchone()
 
 
 def get_session_by_row(row_num: int) -> sqlite3.Row | None:
     with get_conn() as conn:
-        row = conn.execute(
+        return conn.execute(
             "SELECT * FROM sessions ORDER BY start_ts DESC LIMIT 1 OFFSET ?",
             (row_num - 1,),
         ).fetchone()
-        return row
 
 
 def update_session(session_id: int, start_dt: datetime, end_dt: datetime, note: str | None = None) -> None:
+    """Update session times. If note is None, the note column is not touched."""
     duration = (end_dt - start_dt).total_seconds()
     with get_conn() as conn:
         if note is not None:
@@ -144,6 +228,16 @@ def update_session(session_id: int, start_dt: datetime, end_dt: datetime, note: 
             )
 
 
+def update_session_full(session_id: int, start_dt: datetime, end_dt: datetime, note: str | None) -> None:
+    """Update all fields including note (None clears it). For TUI use."""
+    duration = (end_dt - start_dt).total_seconds()
+    with get_conn() as conn:
+        conn.execute(
+            "UPDATE sessions SET start_ts = ?, end_ts = ?, duration_sec = ?, note = ? WHERE id = ?",
+            (start_dt.isoformat(), end_dt.isoformat(), duration, note, session_id),
+        )
+
+
 def delete_session(session_id: int) -> bool:
     with get_conn() as conn:
         cursor = conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
@@ -155,6 +249,56 @@ def get_projects() -> list[str]:
         return [r[0] for r in conn.execute(
             "SELECT project FROM sessions GROUP BY project ORDER BY MAX(start_ts) DESC"
         ).fetchall()]
+
+
+def get_project_stats() -> list[dict]:
+    """Per-project total seconds and session count across all time."""
+    with get_conn() as conn:
+        rows = conn.execute("""
+            SELECT project,
+                   COALESCE(SUM(duration_sec), 0) AS total_sec,
+                   COUNT(*) AS session_count
+            FROM sessions
+            GROUP BY project
+            ORDER BY total_sec DESC
+        """).fetchall()
+    return [dict(r) for r in rows]
+
+
+def get_weekly_totals(weeks: int = 8, project: str | None = None) -> list[dict]:
+    """Return per-week summary for the last N weeks (newest first)."""
+    now = datetime.now()
+    week_start = now - timedelta(days=now.weekday())
+    week_start = week_start.replace(hour=0, minute=0, second=0, microsecond=0)
+
+    results = []
+    for i in range(weeks):
+        ws = week_start - timedelta(weeks=i)
+        we = ws + timedelta(weeks=1)
+        ws_utc = ws.astimezone(timezone.utc)
+        we_utc = we.astimezone(timezone.utc)
+
+        with get_conn() as conn:
+            if project:
+                row = conn.execute(
+                    "SELECT COALESCE(SUM(duration_sec), 0) FROM sessions "
+                    "WHERE start_ts >= ? AND start_ts < ? AND project = ?",
+                    (ws_utc.isoformat(), we_utc.isoformat(), project),
+                ).fetchone()
+            else:
+                row = conn.execute(
+                    "SELECT COALESCE(SUM(duration_sec), 0) FROM sessions "
+                    "WHERE start_ts >= ? AND start_ts < ?",
+                    (ws_utc.isoformat(), we_utc.isoformat()),
+                ).fetchone()
+
+        label = "This week" if i == 0 else ("Last week" if i == 1 else f"{i} weeks ago")
+        results.append({
+            "week_start": ws,
+            "label": label,
+            "total_sec": float(row[0]),
+        })
+    return results
 
 
 def resume_session(session_id: int) -> sqlite3.Row | None:
@@ -177,6 +321,7 @@ def merge_sessions(id1: int, id2: int, sum_durations: bool = False) -> sqlite3.R
     start = min(r1["start_ts"], r2["start_ts"])
     end = max(r1["end_ts"], r2["end_ts"])
     project = r1["project"] if r1["start_ts"] <= r2["start_ts"] else r2["project"]
+    note = r1["note"] if r1["start_ts"] <= r2["start_ts"] else r2["note"]
     if sum_durations:
         duration = r1["duration_sec"] + r2["duration_sec"]
         start_dt = datetime.fromisoformat(start)
@@ -186,30 +331,31 @@ def merge_sessions(id1: int, id2: int, sum_durations: bool = False) -> sqlite3.R
         duration = (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()
     with get_conn() as conn:
         cursor = conn.execute(
-            "INSERT INTO sessions (project, start_ts, end_ts, duration_sec) VALUES (?, ?, ?, ?)",
-            (project, start, end, duration),
+            "INSERT INTO sessions (project, start_ts, end_ts, duration_sec, note) VALUES (?, ?, ?, ?, ?)",
+            (project, start, end, duration, note),
         )
         new_id = cursor.lastrowid
         conn.execute("DELETE FROM sessions WHERE id IN (?, ?)", (id1, id2))
     return get_session_by_id(new_id)
 
 
-def activate_session(session_id: int) -> tuple[str, datetime] | None:
-    """Move a completed session back to active, preserving its original start_ts."""
+def activate_session(session_id: int) -> tuple[str, datetime, int] | None:
+    """Move a completed session back to active, preserving its original start_ts.
+    Returns (project, start_dt, new_active_id)."""
     row = get_session_by_id(session_id)
     if row is None:
         return None
     with get_conn() as conn:
-        conn.execute(
-            "INSERT INTO active (id, project, start_ts, note) VALUES (1, ?, ?, ?)",
+        cursor = conn.execute(
+            "INSERT INTO active (project, start_ts, note) VALUES (?, ?, ?)",
             (row["project"], row["start_ts"], row["note"]),
         )
+        new_id = cursor.lastrowid
         conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
-    return row["project"], datetime.fromisoformat(row["start_ts"])
+    return row["project"], datetime.fromisoformat(row["start_ts"]), new_id
 
 
 def get_project_daily_total(project: str) -> float:
-    """Sum of duration_sec for completed sessions of a project today (local day)."""
     local_midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
     utc_midnight = local_midnight.astimezone(timezone.utc)
     with get_conn() as conn:

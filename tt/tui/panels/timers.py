@@ -1,0 +1,91 @@
+from __future__ import annotations
+
+from datetime import datetime, timezone
+
+from textual.app import ComposeResult
+from textual.binding import Binding
+from textual.widgets import Static
+
+from tt import db
+from tt.config import get_project_color, load_colors
+from tt.display import fmt_hms
+
+
+class TimersPanel(Static, can_focus=True):
+    BORDER_TITLE = "[1] Timers"
+
+    BINDINGS = [
+        Binding("k", "cursor_up", "Up", show=False),
+        Binding("j", "cursor_down", "Down", show=False),
+        Binding("x", "stop_timer", "Stop"),
+    ]
+
+    def __init__(self, **kwargs) -> None:
+        super().__init__("[dim]No active timers[/dim]", markup=True, **kwargs)
+        self._selected_idx: int = 0
+        self._sessions: list = []
+
+    def on_mount(self) -> None:
+        self._do_refresh()
+        self.set_interval(1, self._do_refresh)
+
+    def _do_refresh(self) -> None:
+        self._sessions = db.get_all_active()
+        if self._selected_idx >= len(self._sessions) and self._sessions:
+            self._selected_idx = len(self._sessions) - 1
+        self._rebuild_display()
+
+    def _rebuild_display(self) -> None:
+        if not self._sessions:
+            self.update("[dim]No active timers[/dim]")
+            return
+
+        colors = load_colors()
+        now = datetime.now(timezone.utc)
+        lines = []
+        for i, row in enumerate(self._sessions):
+            elapsed = (now - datetime.fromisoformat(row["start_ts"])).total_seconds()
+            hms = fmt_hms(elapsed)
+            color = get_project_color(row["project"], colors)
+            cursor = "▸" if i == self._selected_idx else " "
+            style = "bold" if i == self._selected_idx else "dim"
+            note_part = f"  [dim]{row['note'][:22]}[/dim]" if row["note"] else ""
+            lines.append(
+                f"[{style}]{cursor}[/{style}] [{color}]{row['project']}[/{color}]"
+                f"  [{style}]{hms}[/{style}]{note_part}"
+            )
+        self.update("\n".join(lines))
+
+    def refresh_data(self) -> None:
+        self._do_refresh()
+
+    def action_cursor_up(self) -> None:
+        if self._sessions:
+            self._selected_idx = max(0, self._selected_idx - 1)
+            self._rebuild_display()
+
+    def action_cursor_down(self) -> None:
+        if self._sessions:
+            self._selected_idx = min(len(self._sessions) - 1, self._selected_idx + 1)
+            self._rebuild_display()
+
+    def action_stop_timer(self) -> None:
+        if not self._sessions or self._selected_idx >= len(self._sessions):
+            return
+        row = self._sessions[self._selected_idx]
+        db.stop_session(row["id"])
+        self._selected_idx = max(0, self._selected_idx - 1)
+        self._do_refresh()
+        self.app.notify(f"Stopped: {row['project']}", timeout=2)
+        # Refresh sibling panels
+        from tt.tui.panels.log import LogPanel
+        from tt.tui.panels.projects import ProjectsPanel
+        from tt.tui.panels.report import ReportPanel
+        self.app.query_one(LogPanel).refresh_data()
+        self.app.query_one(ProjectsPanel).refresh_data()
+        self.app.query_one(ReportPanel).refresh_data()
+
+    def get_selected_session(self):
+        if self._sessions and self._selected_idx < len(self._sessions):
+            return self._sessions[self._selected_idx]
+        return None

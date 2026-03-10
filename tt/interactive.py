@@ -116,7 +116,7 @@ def _build_tab_bar(active_idx: int, width: int) -> str:
         else:
             parts.append(f"\x1b[2m {tab} \x1b[0m")
     tab_bar = "  │  ".join(parts)
-    hint = "\x1b[2m← → tab    ↑↓ / jk period    t today    q quit\x1b[0m"
+    hint = "\x1b[2m← → tab    ↑↓ period    t today    q quit\x1b[0m"
     return tab_bar + "    " + hint
 
 
