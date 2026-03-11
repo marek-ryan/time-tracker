@@ -16,17 +16,15 @@ from tt.tui.panels.report import ReportPanel
 class TimeTrackerApp(App):
     CSS_PATH = "styles.tcss"
 
-    _PANEL_IDS = ["timers-panel", "log-panel", "projects-panel", "report-panel"]
+    _PANEL_IDS = ["timers-panel", "projects-panel", "report-panel", "log-panel"]
 
     BINDINGS = [
         Binding("1", "focus_timers", "Timers", show=False),
-        Binding("2", "focus_log", "Log", show=False),
-        Binding("3", "focus_projects", "Projects", show=False),
-        Binding("4", "focus_report", "Report", show=False),
+        Binding("2", "focus_projects", "Projects", show=False),
+        Binding("3", "focus_report", "Report", show=False),
+        Binding("4", "focus_log", "Log", show=False),
         Binding("h", "focus_left", "Left", show=False),
         Binding("l", "focus_right", "Right", show=False),
-        Binding("tab", "noop", show=False),
-        Binding("shift+tab", "noop", show=False),
         Binding("s", "start_session", "Start"),
         Binding("a", "add_session", "Add"),
         Binding("question_mark", "toggle_help", "Help"),
@@ -44,7 +42,7 @@ class TimeTrackerApp(App):
 
     def on_mount(self) -> None:
         db.init_db()
-        self.set_timer(0.1, lambda: self.query_one(LogPanel).query_one("DataTable").focus())
+        self.set_timer(0.1, lambda: self.query_one("#timers-panel").focus())
 
     # ── Panel focus helpers ─────────────────────────────────────────────────
 
@@ -54,7 +52,7 @@ class TimeTrackerApp(App):
             if widget.id in self._PANEL_IDS:
                 return self._PANEL_IDS.index(widget.id)
             widget = widget.parent
-        return 1  # default to log panel
+        return 0  # default to timers panel
 
     def _focus_panel(self, idx: int) -> None:
         panel_id = self._PANEL_IDS[idx]
@@ -68,13 +66,13 @@ class TimeTrackerApp(App):
     def action_focus_timers(self) -> None:
         self._focus_panel(0)
 
-    def action_focus_log(self) -> None:
+    def action_focus_projects(self) -> None:
         self._focus_panel(1)
 
-    def action_focus_projects(self) -> None:
+    def action_focus_report(self) -> None:
         self._focus_panel(2)
 
-    def action_focus_report(self) -> None:
+    def action_focus_log(self) -> None:
         self._focus_panel(3)
 
     def action_focus_left(self) -> None:
@@ -84,9 +82,6 @@ class TimeTrackerApp(App):
     def action_focus_right(self) -> None:
         idx = self._focused_panel_index()
         self._focus_panel((idx + 1) % len(self._PANEL_IDS))
-
-    def action_noop(self) -> None:
-        pass
 
     # ── Session actions ─────────────────────────────────────────────────────
 

@@ -1,22 +1,40 @@
 from __future__ import annotations
 
+from io import StringIO
+
+from rich.console import Console as RichConsole
+from rich.text import Text
+from textual.binding import Binding
 from textual.widgets import Static
 
 from tt import db
-from tt.display import fmt_duration
+from tt.config import load_colors
+from tt.display import render_daily, render_weekly, render_monthly
+from tt.interactive import _get_range_for_period
 
-BAR_MAX = 24
-BAR_CHAR = "█"
+VIEW_LABELS = {"day": "Day", "week": "Week", "month": "Month"}
 
 
 class ReportPanel(Static, can_focus=True):
-    BORDER_TITLE = "[4] Report"
+    BORDER_TITLE = "[3]-Report"
+
+    BINDINGS = [
+        Binding("d", "view_day", "Day", show=True),
+        Binding("w", "view_week", "Week", show=True),
+        Binding("m", "view_month", "Month", show=True),
+        Binding("j", "older", "Older", show=False),
+        Binding("k", "newer", "Newer", show=False),
+        Binding("t", "today", "Today", show=False),
+    ]
 
     def __init__(self, **kwargs) -> None:
-        super().__init__("[dim]Loading…[/dim]", markup=True, **kwargs)
+        super().__init__("[dim]Loading...[/dim]", markup=True, **kwargs)
+        self._view: str = "week"
+        self._offsets: dict[str, int] = {"day": 0, "week": 0, "month": 0}
         self._project_filter: str | None = None
 
     def on_mount(self) -> None:
+        self._update_title()
         self.refresh_data()
         self.set_interval(30, self.refresh_data)
 
@@ -24,55 +42,73 @@ class ReportPanel(Static, can_focus=True):
         self._project_filter = project
         self.refresh_data()
 
+    def _update_title(self) -> None:
+        label = VIEW_LABELS[self._view]
+        self.border_title = f"[3]-Report — {label}"
+
     def refresh_data(self) -> None:
-        weeks = db.get_weekly_totals(weeks=8, project=self._project_filter)
-        stats = db.get_project_stats()
+        self._update_title()
+        colors = load_colors()
+        period = self._view
+        offset = self._offsets[period]
 
-        if not weeks:
-            self.update("[dim]No data[/dim]")
-            return
+        start_utc, end_utc, ref_date = _get_range_for_period(period, offset)
+        rows = db.get_sessions_in_range(start_utc, end_utc)
 
-        max_sec = max((w["total_sec"] for w in weeks), default=0)
-
-        lines = []
-
-        # Filter label
         if self._project_filter:
-            lines.append(f"[yellow]Filter: {self._project_filter}[/yellow]\n")
+            rows = [r for r in rows if r["project"] == self._project_filter]
 
-        # Weekly bars
-        for w in weeks:
-            label = f"{w['label']:<12}"
-            total = w["total_sec"]
-            dur = fmt_duration(total) if total > 0 else "—"
-            bar_width = max(1, round((total / max_sec) * BAR_MAX)) if max_sec > 0 else 0
-            bar = BAR_CHAR * bar_width if bar_width else ""
-            lines.append(f"[dim]{label}[/dim]  [bold]{dur:<9}[/bold]  [cyan]{bar}[/cyan]")
+        panel_width = self.content_size.width if self.content_size.width > 0 else 32
+        buf = StringIO()
+        con = RichConsole(file=buf, width=panel_width, force_terminal=True, no_color=False)
 
-        # Totals
-        total_30d = sum(w["total_sec"] for w in weeks[:5])  # ~30 days
-        weeks_with_data = sum(1 for w in weeks if w["total_sec"] > 0)
-        avg = total_30d / max(weeks_with_data, 1)
+        if period == "day":
+            render_daily(rows, colors, ref_date, con=con)
+        elif period == "week":
+            render_weekly(rows, colors, ref_date, con=con)
+        elif period == "month":
+            render_monthly(rows, colors, ref_date, con=con)
 
-        lines.append("")
-        lines.append(f"[dim]30-day total:  [/dim][bold]{fmt_duration(total_30d)}[/bold]")
-        lines.append(f"[dim]Avg / week:    [/dim][bold]{fmt_duration(avg)}[/bold]")
+        raw_output = buf.getvalue()
 
-        # Project breakdown (top 5)
-        if stats and not self._project_filter:
-            lines.append("")
-            lines.append("[dim]─ Projects ─────────────[/dim]")
-            from tt.config import get_project_color, load_colors
-            colors = load_colors()
-            max_proj = max((p["total_sec"] for p in stats[:5]), default=0)
-            for p in stats[:5]:
-                color = get_project_color(p["project"], colors)
-                bar_w = max(1, round((p["total_sec"] / max_proj) * 12)) if max_proj > 0 else 0
-                bar = BAR_CHAR * bar_w
-                lines.append(
-                    f"[{color}]{p['project']:<12}[/{color}]  "
-                    f"[dim]{fmt_duration(p['total_sec']):<8}[/dim]  "
-                    f"[{color}]{bar}[/{color}]"
-                )
+        if raw_output.strip():
+            content = Text.from_ansi(raw_output)
+        else:
+            content = Text("No sessions.", style="dim")
 
-        self.update("\n".join(lines))
+        if self._project_filter:
+            prefix = Text(f"Filter: {self._project_filter}\n", style="yellow")
+            final = Text()
+            final.append_text(prefix)
+            final.append_text(content)
+            self.update(final)
+        else:
+            self.update(content)
+
+    # ── View switching ────────────────────────────────────────────
+    def action_view_day(self) -> None:
+        self._view = "day"
+        self.refresh_data()
+
+    def action_view_week(self) -> None:
+        self._view = "week"
+        self.refresh_data()
+
+    def action_view_month(self) -> None:
+        self._view = "month"
+        self.refresh_data()
+
+    # ── Period navigation ─────────────────────────────────────────
+    def action_older(self) -> None:
+        self._offsets[self._view] -= 1
+        self.refresh_data()
+
+    def action_newer(self) -> None:
+        if self._offsets[self._view] < 0:
+            self._offsets[self._view] += 1
+            self.refresh_data()
+
+    def action_today(self) -> None:
+        if self._offsets[self._view] != 0:
+            self._offsets[self._view] = 0
+            self.refresh_data()

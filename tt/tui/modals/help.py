@@ -16,7 +16,22 @@ HELP_TEXT = """\
   [cyan]?[/cyan]            Toggle help
   [cyan]q[/cyan]            Quit
 
-[bold]Log panel  (focus with 2)[/bold]
+[bold]Timers panel  (1)[/bold]
+  [cyan]j / k[/cyan]        Select timer
+  [cyan]x[/cyan]            Stop selected timer
+
+[bold]Projects panel  (2)[/bold]
+  [cyan]j / k[/cyan]        Navigate
+  [cyan]Enter / Space[/cyan] Filter log & report by project
+  [cyan]s[/cyan]            Start session for selected project
+  [cyan]Esc[/cyan]          Clear filter
+
+[bold]Report panel  (3)[/bold]
+  [cyan]d / w / m[/cyan]    Day / Week / Month view
+  [cyan]j / k[/cyan]        Older / newer period
+  [cyan]t[/cyan]            Jump to today
+
+[bold]Log panel  (4)[/bold]
   [cyan]j / k[/cyan]        Navigate
   [cyan]g[/cyan]            Top        [cyan]G[/cyan]  Bottom
   [cyan]e[/cyan]            Edit selected session
@@ -26,19 +41,6 @@ HELP_TEXT = """\
   [cyan]r[/cyan]            Resume selected session
   [cyan]/[/cyan]            Filter by project / note
   [cyan]Esc[/cyan]          Clear selection / filter
-
-[bold]Timers panel  (focus with 1)[/bold]
-  [cyan]j / k[/cyan]        Select timer
-  [cyan]x[/cyan]            Stop selected timer
-
-[bold]Projects panel  (focus with 3)[/bold]
-  [cyan]j / k[/cyan]        Navigate
-  [cyan]Enter / Space[/cyan] Filter log & report by project
-  [cyan]s[/cyan]            Start session for selected project
-  [cyan]Esc[/cyan]          Clear filter
-
-[bold]Report panel  (focus with 4)[/bold]
-  [cyan]j / k[/cyan]        Scroll
 
 [bold]Modals[/bold]
   [cyan]Tab[/cyan]          Next field

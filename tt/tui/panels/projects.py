@@ -10,7 +10,7 @@ from tt.display import fmt_duration
 
 
 class ProjectsPanel(Static, can_focus=True):
-    BORDER_TITLE = "[3] Projects"
+    BORDER_TITLE = "[2]-Projects"
 
     BINDINGS = [
         Binding("k", "cursor_up", "Up", show=False),

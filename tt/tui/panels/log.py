@@ -16,7 +16,7 @@ _LOG_DAYS = 90
 
 
 class LogPanel(Vertical, can_focus=False):
-    BORDER_TITLE = "[2] Log"
+    BORDER_TITLE = "[4]-Log"
 
     BINDINGS = [
         Binding("e", "edit_session", "Edit"),
@@ -101,9 +101,9 @@ class LogPanel(Vertical, can_focus=False):
 
         # Update border title (plain text — border_title markup is fragile in Textual 8)
         if self._project_filter:
-            self.border_title = f"[2] Log · {self._project_filter}"
+            self.border_title = f"[4]-Log · {self._project_filter}"
         else:
-            self.border_title = "[2] Log"
+            self.border_title = "[4]-Log"
 
     def set_filter(self, project: str | None) -> None:
         self._project_filter = project

@@ -20,7 +20,7 @@ Screen {
 #log-panel {
     width: 1fr;
     height: 1fr;
-    border: solid #444444;
+    border: round #444444;
     border-title-align: left;
     padding: 0 1;
 }
@@ -31,14 +31,14 @@ Screen {
     height: auto;
     min-height: 4;
     max-height: 8;
-    border: solid #444444;
+    border: round #444444;
     border-title-align: left;
     padding: 0 1;
 }
 
 #projects-panel {
     height: 1fr;
-    border: solid #444444;
+    border: round #444444;
     border-title-align: left;
     padding: 0 1;
     overflow-y: auto;
@@ -46,7 +46,7 @@ Screen {
 
 #report-panel {
     height: 1fr;
-    border: solid #444444;
+    border: round #444444;
     border-title-align: left;
     padding: 0 1;
     overflow-y: auto;
@@ -55,23 +55,23 @@ Screen {
 /* ── Focus styling (LazyGit-inspired: bright border on active panel) ──────── */
 
 #timers-panel:focus {
-    border: solid $accent;
-    border-title-color: $accent;
+    border: round #e78a4e;
+    border-title-color: #e78a4e;
 }
 
 #projects-panel:focus {
-    border: solid $accent;
-    border-title-color: $accent;
+    border: round #e78a4e;
+    border-title-color: #e78a4e;
 }
 
 #report-panel:focus {
-    border: solid $accent;
-    border-title-color: $accent;
+    border: round #e78a4e;
+    border-title-color: #e78a4e;
 }
 
 #log-panel:focus-within {
-    border: solid $accent;
-    border-title-color: $accent;
+    border: round #e78a4e;
+    border-title-color: #e78a4e;
 }
 
 /* ── Log panel internals ──────────────────────────────────────────────────── */
@@ -141,7 +141,7 @@ ModalScreen {
     height: auto;
     max-height: 90%;
     background: #252525;
-    border: thick $accent;
+    border: round #e78a4e;
     padding: 1 2;
 }
 

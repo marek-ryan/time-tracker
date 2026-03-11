@@ -12,7 +12,7 @@ from tt.display import fmt_hms
 
 
 class TimersPanel(Static, can_focus=True):
-    BORDER_TITLE = "[1] Timers"
+    BORDER_TITLE = "[1]-Timers"
 
     BINDINGS = [
         Binding("k", "cursor_up", "Up", show=False),

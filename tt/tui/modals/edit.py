@@ -16,7 +16,6 @@ from tt.tui.utils import parse_hhmm
 class EditSessionModal(ModalScreen):
     BINDINGS = [
         Binding("escape", "dismiss_modal", "Cancel", show=True),
-        Binding("tab", "focus_next", "Next field", show=True),
     ]
 
     def __init__(self, session: sqlite3.Row) -> None:
