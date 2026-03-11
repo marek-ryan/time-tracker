@@ -24,6 +24,7 @@ HELP_TEXT = """\
   [cyan]j / k[/cyan]        Navigate
   [cyan]Enter / Space[/cyan] Filter log & report by project
   [cyan]s[/cyan]            Start session for selected project
+  [cyan]r[/cyan]            Rename selected project
   [cyan]Esc[/cyan]          Clear filter
 
 [bold]Report panel  (3)[/bold]

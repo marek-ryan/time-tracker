@@ -268,7 +268,17 @@ class LogPanel(Vertical, can_focus=False):
         session = self._get_current_session()
         if session is None:
             return
-        result = db.activate_session(session["id"])
+        self._pending_resume_id = session["id"]
+        from tt.tui.modals.resume_confirm import ResumeConfirmModal
+        self.app.push_screen(ResumeConfirmModal(session), self._on_resume_confirmed)
+
+    def _on_resume_confirmed(self, confirmed: bool) -> None:
+        if not confirmed:
+            return
+        sid = getattr(self, "_pending_resume_id", None)
+        if sid is None:
+            return
+        result = db.activate_session(sid)
         if result:
             project, _, _ = result
             self.app.notify(f"Resumed: {project}", timeout=2)

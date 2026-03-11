@@ -48,6 +48,13 @@ def save_colors(colors: dict[str, str]) -> None:
     os.replace(tmp, path)
 
 
+def rename_project_color(old_name: str, new_name: str, colors: dict) -> dict:
+    if old_name in colors:
+        colors[new_name] = colors.pop(old_name)
+        save_colors(colors)
+    return colors
+
+
 def get_project_color(project: str, colors: dict[str, str]) -> str:
     return colors.get(project, "white")
 

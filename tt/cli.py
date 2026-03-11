@@ -11,7 +11,7 @@ from pathlib import Path
 from rich.console import Console
 
 from tt import db
-from tt.config import assign_color, load_colors
+from tt.config import assign_color, load_colors, rename_project_color
 from tt.display import console, render_log, render_status, render_stop_summary
 
 _err = Console(stderr=True)
@@ -399,6 +399,20 @@ def cmd_cancel(args: argparse.Namespace) -> None:
     console.print(f"[dim]Cancelled session for[/dim] [bold]{project}[/bold][dim]. Not saved.[/dim]")
 
 
+def cmd_rename(args: argparse.Namespace) -> None:
+    db.init_db()
+    if args.old == args.new:
+        _err.print("[red]Old and new names are the same.[/red]")
+        return
+    projects = db.get_projects()
+    if args.old not in projects:
+        _err.print(f"[red]Project '{args.old}' not found.[/red]")
+        return
+    result = db.rename_project(args.old, args.new)
+    rename_project_color(args.old, args.new, load_colors())
+    console.print(f"Renamed [bold]{args.old}[/bold] → [bold]{args.new}[/bold] ({result['sessions']} sessions updated)")
+
+
 def cmd_tui(args: argparse.Namespace) -> None:
     db.init_db()
     from tt.tui.app import TimeTrackerApp
@@ -435,6 +449,7 @@ examples:
   tt resume                            Resume last session (live timer, original start time)
   tt merge 1 2                         Merge rows #1 and #2 (start→end span)
   tt merge 1 2 -t                      Merge rows #1 and #2 (summed durations)
+  tt rename OldName NewName              Rename project across all history
 
 colors:
   Edit ~/.config/tt/config.toml to set project colors.
@@ -517,6 +532,12 @@ colors:
     p_merge.add_argument("row2", type=int, help="Second row (from tt log)")
     p_merge.add_argument("-t", "--total", action="store_true", help="Sum durations instead of spanning start→end")
     p_merge.set_defaults(func=cmd_merge)
+
+    # rename
+    p_rename = sub.add_parser("rename", help="Rename a project across all sessions")
+    p_rename.add_argument("old", help="Current project name")
+    p_rename.add_argument("new", help="New project name")
+    p_rename.set_defaults(func=cmd_rename)
 
     # tui
     p_tui = sub.add_parser("tui", help="Launch interactive TUI (default with no args)")

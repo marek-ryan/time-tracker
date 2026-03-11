@@ -380,3 +380,10 @@ def get_sessions_in_range(start: datetime, end: datetime) -> list[sqlite3.Row]:
             "SELECT * FROM sessions WHERE start_ts >= ? AND start_ts < ? ORDER BY start_ts ASC",
             (start.isoformat(), end.isoformat()),
         ).fetchall()
+
+
+def rename_project(old_name: str, new_name: str) -> dict:
+    with get_conn() as conn:
+        c1 = conn.execute("UPDATE sessions SET project = ? WHERE project = ?", (new_name, old_name))
+        c2 = conn.execute("UPDATE active SET project = ? WHERE project = ?", (new_name, old_name))
+        return {"sessions": c1.rowcount, "active": c2.rowcount}

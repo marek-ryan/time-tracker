@@ -19,6 +19,7 @@ class ProjectsPanel(Static, can_focus=True):
         Binding("space", "apply_filter", "Select", show=False),
         Binding("escape", "clear_filter", "Clear", show=False),
         Binding("s", "start_for_project", "Start here", show=True),
+        Binding("r", "rename_project", "Rename", show=True),
     ]
 
     def __init__(self, **kwargs) -> None:
@@ -104,3 +105,29 @@ class ProjectsPanel(Static, can_focus=True):
         project = self._get_selected_project()
         from tt.tui.modals.start import StartSessionModal
         self.app.push_screen(StartSessionModal(initial_project=project), self.app._on_session_started)
+
+    def action_rename_project(self) -> None:
+        project = self._get_selected_project()
+        if project is None:
+            return
+        self._renaming_project = project
+        from tt.tui.modals.rename import RenameProjectModal
+        self.app.push_screen(RenameProjectModal(project), self._on_rename_done)
+
+    def _on_rename_done(self, new_name: str | None) -> None:
+        if new_name is None:
+            return
+        old_name = getattr(self, "_renaming_project", None)
+        if hasattr(self, "_active_filter") and self._active_filter == old_name:
+            self._active_filter = None
+            from tt.tui.panels.log import LogPanel
+            self.app.query_one(LogPanel).set_filter(None)
+        self.app.notify(f"Renamed to: {new_name}", timeout=2)
+        self.refresh_data()
+        from tt.tui.panels.log import LogPanel
+        from tt.tui.panels.report import ReportPanel
+        try:
+            self.app.query_one(LogPanel).refresh_data()
+            self.app.query_one(ReportPanel).refresh_data()
+        except Exception:
+            pass
