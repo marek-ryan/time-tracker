@@ -130,6 +130,9 @@ def run_timer(project: str, session_id: int | None = None) -> None:
         console.print("[dim]Session already stopped.[/dim]")
         return
 
-    proj, start, end, duration = result
+    proj, start, end, duration, saved = result
+    if not saved:
+        console.print("[yellow]Session < 1 min — discarded.[/yellow]")
+        return
     colors = load_colors()
     render_stop_summary(proj, start, end, duration, colors)

@@ -16,7 +16,7 @@ class ProjectsPanel(Static, can_focus=True):
         Binding("k", "cursor_up", "Up", show=False),
         Binding("j", "cursor_down", "Down", show=False),
         Binding("enter", "apply_filter", "Filter"),
-        Binding("l", "apply_filter", "Filter", show=False),
+        Binding("space", "apply_filter", "Select", show=False),
         Binding("escape", "clear_filter", "Clear", show=False),
         Binding("s", "start_for_project", "Start here", show=True),
     ]

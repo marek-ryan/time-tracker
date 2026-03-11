@@ -6,6 +6,9 @@ from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 
+MIN_SESSION_SECONDS = 60
+
+
 def get_db_path() -> Path:
     xdg = os.environ.get("XDG_DATA_HOME", "")
     base = Path(xdg) if xdg else Path.home() / ".local" / "share"
@@ -108,8 +111,9 @@ def start_session(project: str, note: str | None = None) -> tuple[int, datetime]
         return cursor.lastrowid, now
 
 
-def stop_session(session_id: int | None = None) -> tuple[str, datetime, datetime, float] | None:
-    """Stop a specific active session (or most recent if session_id is None)."""
+def stop_session(session_id: int | None = None) -> tuple[str, datetime, datetime, float, bool] | None:
+    """Stop a specific active session (or most recent if session_id is None).
+    Returns (project, start, end, duration, saved). saved=False if < MIN_SESSION_SECONDS."""
     with get_conn() as conn:
         if session_id is not None:
             row = conn.execute(
@@ -131,16 +135,20 @@ def stop_session(session_id: int | None = None) -> tuple[str, datetime, datetime
         duration = (end_dt - start_dt).total_seconds()
         row_id = row["id"]
 
+        if duration < MIN_SESSION_SECONDS:
+            conn.execute("DELETE FROM active WHERE id = ?", (row_id,))
+            return project, start_dt, end_dt, duration, False
+
         conn.execute(
             "INSERT INTO sessions (project, start_ts, end_ts, duration_sec, note) VALUES (?, ?, ?, ?, ?)",
             (project, start_ts, end_dt.isoformat(), duration, note),
         )
         conn.execute("DELETE FROM active WHERE id = ?", (row_id,))
 
-    return project, start_dt, end_dt, duration
+    return project, start_dt, end_dt, duration, True
 
 
-def stop_all_sessions() -> list[tuple[str, datetime, datetime, float]]:
+def stop_all_sessions() -> list[tuple[str, datetime, datetime, float, bool]]:
     """Stop all active sessions. Returns list of (project, start, end, duration)."""
     results = []
     for row in get_all_active():

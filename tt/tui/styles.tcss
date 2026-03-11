@@ -135,7 +135,8 @@ ModalScreen {
 #edit-dialog,
 #delete-dialog,
 #merge-dialog,
-#help-dialog {
+#help-dialog,
+#add-dialog {
     width: 56;
     height: auto;
     max-height: 90%;

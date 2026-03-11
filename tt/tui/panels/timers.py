@@ -73,10 +73,13 @@ class TimersPanel(Static, can_focus=True):
         if not self._sessions or self._selected_idx >= len(self._sessions):
             return
         row = self._sessions[self._selected_idx]
-        db.stop_session(row["id"])
+        result = db.stop_session(row["id"])
         self._selected_idx = max(0, self._selected_idx - 1)
         self._do_refresh()
-        self.app.notify(f"Stopped: {row['project']}", timeout=2)
+        if result and not result[4]:
+            self.app.notify("Discarded (< 1 min)", severity="warning", timeout=2)
+        else:
+            self.app.notify(f"Stopped: {row['project']}", timeout=2)
         # Refresh sibling panels
         from tt.tui.panels.log import LogPanel
         from tt.tui.panels.projects import ProjectsPanel

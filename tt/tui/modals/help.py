@@ -9,14 +9,15 @@ from textual.widgets import Static
 
 HELP_TEXT = """\
 [bold]Global[/bold]
-  [cyan]1 2 3 4[/cyan]      Focus panel
-  [cyan]Tab[/cyan]          Next panel
+  [cyan]h / l[/cyan]        Previous / next panel
+  [cyan]1 2 3 4[/cyan]      Jump to panel
   [cyan]s[/cyan]            Start new session
+  [cyan]a[/cyan]            Add past session
   [cyan]?[/cyan]            Toggle help
   [cyan]q[/cyan]            Quit
 
 [bold]Log panel  (focus with 2)[/bold]
-  [cyan]j / ↓   k / ↑[/cyan]    Navigate
+  [cyan]j / k[/cyan]        Navigate
   [cyan]g[/cyan]            Top        [cyan]G[/cyan]  Bottom
   [cyan]e[/cyan]            Edit selected session
   [cyan]d[/cyan]            Delete selected / marked
@@ -32,7 +33,7 @@ HELP_TEXT = """\
 
 [bold]Projects panel  (focus with 3)[/bold]
   [cyan]j / k[/cyan]        Navigate
-  [cyan]Enter / l[/cyan]    Filter log & report by project
+  [cyan]Enter / Space[/cyan] Filter log & report by project
   [cyan]s[/cyan]            Start session for selected project
   [cyan]Esc[/cyan]          Clear filter
 

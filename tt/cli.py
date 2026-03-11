@@ -47,7 +47,10 @@ def cmd_stop(args: argparse.Namespace) -> None:
         _err.print("[red]No active session.[/red]")
         sys.exit(1)
 
-    proj, start, end, duration = result
+    proj, start, end, duration, saved = result
+    if not saved:
+        console.print("[yellow]Session < 1 min — discarded.[/yellow]")
+        return
     colors = load_colors()
     render_stop_summary(proj, start, end, duration, colors)
 

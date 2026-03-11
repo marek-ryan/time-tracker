@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime, timezone
+from datetime import date, datetime
 
 from textual.app import ComposeResult
 from textual.binding import Binding
@@ -10,15 +10,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Input, Label, Static
 
 from tt import db
-
-
-def _parse_hhmm(time_str: str, day: datetime) -> datetime | None:
-    try:
-        t = datetime.strptime(time_str.strip(), "%H:%M").time()
-        local_dt = datetime.combine(day.date(), t, tzinfo=day.tzinfo)
-        return local_dt.astimezone(timezone.utc)
-    except ValueError:
-        return None
+from tt.tui.utils import parse_hhmm
 
 
 class EditSessionModal(ModalScreen):
@@ -34,12 +26,11 @@ class EditSessionModal(ModalScreen):
     def compose(self) -> ComposeResult:
         start_local = datetime.fromisoformat(self._session["start_ts"]).astimezone()
         end_local = datetime.fromisoformat(self._session["end_ts"]).astimezone()
-        header = (
-            f"{self._session['project']}  "
-            f"{start_local.strftime('%Y-%m-%d')}"
-        )
+        header = f"{self._session['project']}"
         with Vertical(id="edit-dialog"):
             yield Label(f"Edit Session — {header}", id="modal-title")
+            yield Label("Date (YYYY-MM-DD)", classes="field-label")
+            yield Input(value=start_local.strftime("%Y-%m-%d"), id="date-input", placeholder="YYYY-MM-DD")
             yield Label("Start (HH:MM)", classes="field-label")
             yield Input(value=start_local.strftime("%H:%M"), id="start-input", placeholder="HH:MM")
             yield Label("End (HH:MM)", classes="field-label")
@@ -56,7 +47,7 @@ class EditSessionModal(ModalScreen):
         self.query_one("#start-input", Input).focus()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
-        if event.input.id in ("start-input", "end-input"):
+        if event.input.id in ("date-input", "start-input", "end-input"):
             self.focus_next()
         elif event.input.id == "note-input":
             self._save()
@@ -67,19 +58,26 @@ class EditSessionModal(ModalScreen):
             event.stop()
 
     def _save(self) -> None:
+        date_str = self.query_one("#date-input", Input).value.strip()
         start_str = self.query_one("#start-input", Input).value
         end_str = self.query_one("#end-input", Input).value
         note_str = self.query_one("#note-input", Input).value.strip() or None
         error_label = self.query_one("#error-label", Label)
 
-        original_start = datetime.fromisoformat(self._session["start_ts"]).astimezone()
+        try:
+            new_date = date.fromisoformat(date_str)
+        except ValueError:
+            error_label.update("[red]Invalid date — use YYYY-MM-DD[/red]")
+            return
 
-        start_utc = _parse_hhmm(start_str, original_start)
+        reference_day = datetime.combine(new_date, datetime.min.time()).astimezone()
+
+        start_utc = parse_hhmm(start_str, reference_day)
         if start_utc is None:
             error_label.update("[red]Invalid start time — use HH:MM[/red]")
             return
 
-        end_utc = _parse_hhmm(end_str, original_start)
+        end_utc = parse_hhmm(end_str, reference_day)
         if end_utc is None:
             error_label.update("[red]Invalid end time — use HH:MM[/red]")
             return

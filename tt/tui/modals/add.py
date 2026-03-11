@@ -1,0 +1,144 @@
+from __future__ import annotations
+
+from datetime import date, datetime
+
+from textual.app import ComposeResult
+from textual.binding import Binding
+from textual.containers import Vertical
+from textual.screen import ModalScreen
+from textual.widgets import Input, Label, ListView, ListItem, Static
+
+from tt import db
+from tt.config import assign_color, load_colors
+from tt.tui.utils import parse_hhmm
+
+
+class AddSessionModal(ModalScreen):
+    BINDINGS = [
+        Binding("escape", "dismiss_modal", "Cancel", show=True),
+        Binding("tab", "focus_next", "Next field", show=True),
+    ]
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._all_projects: list[str] = []
+
+    def compose(self) -> ComposeResult:
+        with Vertical(id="add-dialog"):
+            yield Label("Add Past Session", id="modal-title")
+            yield Label("Project", classes="field-label")
+            yield Input(placeholder="Project name...", id="project-input")
+            yield ListView(id="project-list")
+            yield Label("Date (YYYY-MM-DD)", classes="field-label")
+            yield Input(value=date.today().isoformat(), id="date-input", placeholder="YYYY-MM-DD")
+            yield Label("Start (HH:MM)", classes="field-label")
+            yield Input(id="start-input", placeholder="09:00")
+            yield Label("End (HH:MM)", classes="field-label")
+            yield Input(id="end-input", placeholder="17:00")
+            yield Label("Note", classes="field-label")
+            yield Input(id="note-input", placeholder="Optional note")
+            yield Label("", id="error-label")
+            yield Static(
+                "[dim]Tab[/dim]: next field  [dim]Enter[/dim]: save  [dim]Esc[/dim]: cancel",
+                id="modal-hint",
+            )
+
+    def on_mount(self) -> None:
+        self._all_projects = db.get_projects()
+        self._populate_list(self._all_projects)
+        lv = self.query_one("#project-list", ListView)
+        lv.can_focus = False
+        self.query_one("#project-input", Input).focus()
+
+    def _populate_list(self, projects: list[str]) -> None:
+        lv = self.query_one("#project-list", ListView)
+        lv.clear()
+        for p in projects:
+            lv.append(ListItem(Label(p), name=p))
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if event.input.id == "project-input":
+            text = event.value.strip().lower()
+            filtered = [p for p in self._all_projects if text in p.lower()] if text else self._all_projects
+            self._populate_list(filtered)
+
+    def on_input_submitted(self, event: Input.Submitted) -> None:
+        if event.input.id in ("project-input", "date-input", "start-input", "end-input"):
+            self.focus_next()
+        elif event.input.id == "note-input":
+            self._save()
+
+    def on_key(self, event) -> None:
+        focused = self.focused
+        proj_input = self.query_one("#project-input", Input)
+        lv = self.query_one("#project-list", ListView)
+
+        if event.key == "down" and focused == proj_input:
+            lv.action_cursor_down()
+            self._sync_list_to_input()
+            event.stop()
+            return
+
+        if event.key == "up" and focused == proj_input:
+            lv.action_cursor_up()
+            self._sync_list_to_input()
+            event.stop()
+            return
+
+        if event.key == "enter" and focused == self.query_one("#note-input", Input):
+            self._save()
+            event.stop()
+
+    def _sync_list_to_input(self) -> None:
+        lv = self.query_one("#project-list", ListView)
+        highlighted = lv.highlighted_child
+        if highlighted is not None and highlighted.name:
+            self.query_one("#project-input", Input).value = highlighted.name
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        if event.item.name:
+            self.query_one("#project-input", Input).value = event.item.name
+            self.query_one("#date-input", Input).focus()
+
+    def _save(self) -> None:
+        project = self.query_one("#project-input", Input).value.strip()
+        date_str = self.query_one("#date-input", Input).value.strip()
+        start_str = self.query_one("#start-input", Input).value.strip()
+        end_str = self.query_one("#end-input", Input).value.strip()
+        note_str = self.query_one("#note-input", Input).value.strip() or None
+        error_label = self.query_one("#error-label", Label)
+
+        if not project:
+            error_label.update("[red]Project name required[/red]")
+            self.query_one("#project-input", Input).focus()
+            return
+
+        try:
+            new_date = date.fromisoformat(date_str)
+        except ValueError:
+            error_label.update("[red]Invalid date — use YYYY-MM-DD[/red]")
+            return
+
+        reference_day = datetime.combine(new_date, datetime.min.time()).astimezone()
+
+        start_utc = parse_hhmm(start_str, reference_day)
+        if start_utc is None:
+            error_label.update("[red]Invalid start time — use HH:MM[/red]")
+            return
+
+        end_utc = parse_hhmm(end_str, reference_day)
+        if end_utc is None:
+            error_label.update("[red]Invalid end time — use HH:MM[/red]")
+            return
+
+        if end_utc <= start_utc:
+            error_label.update("[red]End must be after start[/red]")
+            return
+
+        colors = load_colors()
+        assign_color(project, colors)
+        db.add_session(project, start_utc, end_utc, note=note_str)
+        self.dismiss(True)
+
+    def action_dismiss_modal(self) -> None:
+        self.dismiss(False)

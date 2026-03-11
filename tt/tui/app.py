@@ -16,12 +16,19 @@ from tt.tui.panels.report import ReportPanel
 class TimeTrackerApp(App):
     CSS_PATH = "styles.tcss"
 
+    _PANEL_IDS = ["timers-panel", "log-panel", "projects-panel", "report-panel"]
+
     BINDINGS = [
         Binding("1", "focus_timers", "Timers", show=False),
         Binding("2", "focus_log", "Log", show=False),
         Binding("3", "focus_projects", "Projects", show=False),
         Binding("4", "focus_report", "Report", show=False),
+        Binding("h", "focus_left", "Left", show=False),
+        Binding("l", "focus_right", "Right", show=False),
+        Binding("tab", "noop", show=False),
+        Binding("shift+tab", "noop", show=False),
         Binding("s", "start_session", "Start"),
+        Binding("a", "add_session", "Add"),
         Binding("question_mark", "toggle_help", "Help"),
         Binding("q", "request_quit", "Quit"),
     ]
@@ -37,24 +44,51 @@ class TimeTrackerApp(App):
 
     def on_mount(self) -> None:
         db.init_db()
-        # Focus the log panel (most commonly used) on startup
         self.set_timer(0.1, lambda: self.query_one(LogPanel).query_one("DataTable").focus())
 
-    # ── Panel focus actions ────────────────────────────────────────────────────
+    # ── Panel focus helpers ─────────────────────────────────────────────────
+
+    def _focused_panel_index(self) -> int:
+        widget = self.focused
+        while widget is not None:
+            if widget.id in self._PANEL_IDS:
+                return self._PANEL_IDS.index(widget.id)
+            widget = widget.parent
+        return 1  # default to log panel
+
+    def _focus_panel(self, idx: int) -> None:
+        panel_id = self._PANEL_IDS[idx]
+        if panel_id == "log-panel":
+            self.query_one(LogPanel).query_one("DataTable").focus()
+        else:
+            self.query_one(f"#{panel_id}").focus()
+
+    # ── Panel focus actions ─────────────────────────────────────────────────
 
     def action_focus_timers(self) -> None:
-        self.query_one(TimersPanel).focus()
+        self._focus_panel(0)
 
     def action_focus_log(self) -> None:
-        self.query_one(LogPanel).query_one("DataTable").focus()
+        self._focus_panel(1)
 
     def action_focus_projects(self) -> None:
-        self.query_one(ProjectsPanel).focus()
+        self._focus_panel(2)
 
     def action_focus_report(self) -> None:
-        self.query_one(ReportPanel).focus()
+        self._focus_panel(3)
 
-    # ── Session actions ────────────────────────────────────────────────────────
+    def action_focus_left(self) -> None:
+        idx = self._focused_panel_index()
+        self._focus_panel((idx - 1) % len(self._PANEL_IDS))
+
+    def action_focus_right(self) -> None:
+        idx = self._focused_panel_index()
+        self._focus_panel((idx + 1) % len(self._PANEL_IDS))
+
+    def action_noop(self) -> None:
+        pass
+
+    # ── Session actions ─────────────────────────────────────────────────────
 
     def action_start_session(self) -> None:
         from tt.tui.modals.start import StartSessionModal
@@ -72,13 +106,25 @@ class TimeTrackerApp(App):
         self.query_one(TimersPanel).refresh_data()
         self.query_one(ProjectsPanel).refresh_data()
 
-    # ── Help ───────────────────────────────────────────────────────────────────
+    def action_add_session(self) -> None:
+        from tt.tui.modals.add import AddSessionModal
+        self.push_screen(AddSessionModal(), self._on_session_added)
+
+    def _on_session_added(self, result) -> None:
+        if not result:
+            return
+        self.notify("Session added", timeout=2)
+        self.query_one(LogPanel).refresh_data()
+        self.query_one(ProjectsPanel).refresh_data()
+        self.query_one(ReportPanel).refresh_data()
+
+    # ── Help ────────────────────────────────────────────────────────────────
 
     def action_toggle_help(self) -> None:
         from tt.tui.modals.help import HelpModal
         self.push_screen(HelpModal())
 
-    # ── Quit ───────────────────────────────────────────────────────────────────
+    # ── Quit ────────────────────────────────────────────────────────────────
 
     def action_request_quit(self) -> None:
         active = db.get_all_active()
@@ -90,7 +136,6 @@ class TimeTrackerApp(App):
                 severity="warning",
                 timeout=4,
             )
-            # Rebind q to force-quit for next press
             self._quit_confirmed = getattr(self, "_quit_confirmed", False)
             if self._quit_confirmed:
                 db.stop_all_sessions()
@@ -101,6 +146,5 @@ class TimeTrackerApp(App):
             self.exit()
 
     def on_key(self, event) -> None:
-        # Reset quit confirmation on any other key
         if event.key != "q":
             self._quit_confirmed = False
