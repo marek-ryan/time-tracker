@@ -50,6 +50,12 @@ def init_db() -> None:
                 pass
         # Migration: remove CHECK (id = 1) to support multiple concurrent sessions
         _migrate_active_multi_session(conn)
+        # Migration: add paused flag to sessions
+        try:
+            conn.execute("ALTER TABLE sessions ADD COLUMN paused INTEGER DEFAULT 0")
+            conn.commit()
+        except sqlite3.OperationalError:
+            pass
     finally:
         conn.close()
 
@@ -178,6 +184,52 @@ def stop_all_sessions() -> list[tuple[str, datetime, datetime, float, bool]]:
         if result:
             results.append(result)
     return results
+
+
+def pause_session(active_id: int) -> tuple[str, datetime, datetime, float, bool] | None:
+    """Stop an active session and mark it paused so it can be quickly resumed.
+    Returns (project, start, end, duration, saved). saved=False if < MIN_SESSION_SECONDS."""
+    with get_conn() as conn:
+        row = conn.execute(
+            "SELECT * FROM active WHERE id = ?", (active_id,)
+        ).fetchone()
+        if row is None:
+            return None
+
+        project = row["project"]
+        start_ts = row["start_ts"]
+        note = row["note"]
+        start_dt = datetime.fromisoformat(start_ts)
+        end_dt = datetime.now(timezone.utc)
+        duration = (end_dt - start_dt).total_seconds()
+
+        if duration < MIN_SESSION_SECONDS:
+            conn.execute("DELETE FROM active WHERE id = ?", (active_id,))
+            conn.commit()
+            return project, start_dt, end_dt, duration, False
+
+        conn.execute(
+            "INSERT INTO sessions (project, start_ts, end_ts, duration_sec, note, paused)"
+            " VALUES (?, ?, ?, ?, ?, 1)",
+            (project, start_ts, end_dt.isoformat(), duration, note),
+        )
+        conn.execute("DELETE FROM active WHERE id = ?", (active_id,))
+        conn.commit()
+        return project, start_dt, end_dt, duration, True
+
+
+def resume_paused_session(session_id: int) -> tuple[str, datetime, int] | None:
+    """Start a fresh timer for a paused session's project.
+    The paused record stays in sessions (time is preserved); its paused flag is cleared.
+    Returns (project, new_start_dt, new_active_id)."""
+    row = get_session_by_id(session_id)
+    if row is None:
+        return None
+    new_id, start_dt = start_session(row["project"], row["note"])
+    with get_conn() as conn:
+        conn.execute("UPDATE sessions SET paused = 0 WHERE id = ?", (session_id,))
+        conn.commit()
+    return row["project"], start_dt, new_id
 
 
 def cancel_session(session_id: int | None = None) -> str | None:

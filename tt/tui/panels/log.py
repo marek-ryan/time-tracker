@@ -77,11 +77,18 @@ class LogPanel(Vertical, can_focus=False):
             if is_selected:
                 valid_selected.add(sid)
             mark = Text("●", style="green") if is_selected else " "
+            is_paused = bool(row["paused"]) if "paused" in row.keys() else False
+            if is_paused:
+                project_cell = Text()
+                project_cell.append("⏸ ", style="yellow")
+                project_cell.append(row["project"], style=color)
+            else:
+                project_cell = Text(row["project"], style=color)
             row_key = table.add_row(
                 mark,
                 str(i),
                 start_dt.strftime("%Y-%m-%d"),
-                Text(row["project"], style=color),
+                project_cell,
                 start_dt.strftime("%H:%M"),
                 end_dt.strftime("%H:%M"),
                 fmt_duration(row["duration_sec"]),
@@ -270,6 +277,20 @@ class LogPanel(Vertical, can_focus=False):
         session = self._get_current_session()
         if session is None:
             return
+        # Paused sessions resume immediately without a confirm dialog —
+        # a fresh timer starts from now; the pre-pause time stays in the log.
+        if session["paused"]:
+            result = db.resume_paused_session(session["id"])
+            if result:
+                project, _, _ = result
+                self.app.notify(f"Resumed: {project}", timeout=2)
+                self.refresh_data()
+                from tt.tui.panels.timers import TimersPanel
+                from tt.tui.panels.projects import ProjectsPanel
+                self.app.query_one(TimersPanel).refresh_data()
+                self.app.query_one(ProjectsPanel).refresh_data()
+            return
+        # Regular (non-paused) sessions use the existing confirm modal.
         self._pending_resume_id = session["id"]
         from tt.tui.modals.resume_confirm import ResumeConfirmModal
         self.app.push_screen(ResumeConfirmModal(session), self._on_resume_confirmed)

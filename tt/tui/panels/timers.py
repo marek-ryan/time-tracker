@@ -19,6 +19,7 @@ class TimersPanel(Static, can_focus=True):
         Binding("k", "cursor_up", "Up", show=False),
         Binding("j", "cursor_down", "Down", show=False),
         Binding("e", "edit_timer", "Edit"),
+        Binding("p", "pause_timer", "Pause"),
         Binding("x", "stop_timer", "Stop"),
     ]
 
@@ -75,6 +76,21 @@ class TimersPanel(Static, can_focus=True):
             self._selected_idx = min(len(self._sessions) - 1, self._selected_idx + 1)
             self._rebuild_display()
 
+    def action_pause_timer(self) -> None:
+        row = self.get_selected_session()
+        if row is None:
+            return
+        result = db.pause_session(row["id"])
+        self._selected_idx = max(0, self._selected_idx - 1)
+        self._do_refresh()
+        if result:
+            project, _, _, _, saved = result
+            if not saved:
+                self.app.notify("Discarded (< 1 min)", severity="warning", timeout=2)
+            else:
+                self.app.notify(f"Paused: {project} — press r in Log to resume", timeout=3)
+        self._refresh_siblings()
+
     def action_edit_timer(self) -> None:
         row = self.get_selected_session()
         if row is None:
@@ -85,12 +101,15 @@ class TimersPanel(Static, can_focus=True):
     def _on_edit_done(self, result: bool) -> None:
         if result:
             self._do_refresh()
-            from tt.tui.panels.log import LogPanel
-            from tt.tui.panels.projects import ProjectsPanel
-            from tt.tui.panels.report import ReportPanel
-            self.app.query_one(LogPanel).refresh_data()
-            self.app.query_one(ProjectsPanel).refresh_data()
-            self.app.query_one(ReportPanel).refresh_data()
+            self._refresh_siblings()
+
+    def _refresh_siblings(self) -> None:
+        from tt.tui.panels.log import LogPanel
+        from tt.tui.panels.projects import ProjectsPanel
+        from tt.tui.panels.report import ReportPanel
+        self.app.query_one(LogPanel).refresh_data()
+        self.app.query_one(ProjectsPanel).refresh_data()
+        self.app.query_one(ReportPanel).refresh_data()
 
     def action_stop_timer(self) -> None:
         if not self._sessions or self._selected_idx >= len(self._sessions):
@@ -103,13 +122,7 @@ class TimersPanel(Static, can_focus=True):
             self.app.notify("Discarded (< 1 min)", severity="warning", timeout=2)
         else:
             self.app.notify(f"Stopped: {row['project']}", timeout=2)
-        # Refresh sibling panels
-        from tt.tui.panels.log import LogPanel
-        from tt.tui.panels.projects import ProjectsPanel
-        from tt.tui.panels.report import ReportPanel
-        self.app.query_one(LogPanel).refresh_data()
-        self.app.query_one(ProjectsPanel).refresh_data()
-        self.app.query_one(ReportPanel).refresh_data()
+        self._refresh_siblings()
 
     def get_selected_session(self):
         if self._sessions and self._selected_idx < len(self._sessions):

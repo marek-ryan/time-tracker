@@ -19,6 +19,7 @@ HELP_TEXT = """\
 [bold]Timers panel  (1)[/bold]
   [cyan]j / k[/cyan]        Select timer
   [cyan]e[/cyan]            Edit timer (project, start time, note)
+  [cyan]p[/cyan]            Pause timer (saves elapsed time; resume with r in Log)
   [cyan]x[/cyan]            Stop selected timer
 
 [bold]Projects panel  (2)[/bold]
@@ -44,7 +45,7 @@ HELP_TEXT = """\
   [cyan]d[/cyan]            Delete selected / marked
   [cyan]Space[/cyan]        Toggle multi-select mark
   [cyan]m[/cyan]            Merge marked sessions (2+)
-  [cyan]r[/cyan]            Resume selected session
+  [cyan]r[/cyan]            Resume selected session (⏸ paused: resumes instantly)
   [cyan]/[/cyan]            Filter by project / note
   [cyan]Esc[/cyan]          Clear selection / filter
 
