@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical
@@ -59,12 +60,16 @@ class ColorPickerModal(ModalScreen):
         self.focus()
 
     def _rebuild_list(self) -> None:
-        lines = []
+        output = Text()
         for i, color in enumerate(NAMED_COLORS):
+            if i > 0:
+                output.append("\n")
             cursor = "▸" if i == self._selected_idx else " "
             label = color.replace("_", " ")
-            lines.append(f" {cursor} [{color}]██ {label}[/{color}]")
-        self.query_one("#color-list", Static).update("\n".join(lines))
+            output.append(f" {cursor} ")
+            output.append("██ ", style=color)
+            output.append(label, style=color)
+        self.query_one("#color-list", Static).update(output)
 
     def action_cursor_up(self) -> None:
         self._selected_idx = max(0, self._selected_idx - 1)

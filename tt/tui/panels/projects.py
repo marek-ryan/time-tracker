@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.widgets import Static
@@ -49,23 +50,26 @@ class ProjectsPanel(Static, can_focus=True):
             return
 
         colors = load_colors()
-        lines = []
+        output = Text()
         for i, proj in enumerate(self._projects):
+            if i > 0:
+                output.append("\n")
             name = proj["project"]
             total = fmt_duration(proj["total_sec"])
             count = proj["session_count"]
             color = get_project_color(name, colors)
             cursor = "▸" if i == self._selected_idx else " "
             is_selected = i == self._selected_idx
-            filter_mark = " [yellow]*[/yellow]" if name == self._active_filter else ""
-            line = (
-                f"[{'bold' if is_selected else 'dim'}]{cursor}[/{'bold' if is_selected else 'dim'}]"
-                f" [{color}]{name}[/{color}]{filter_mark}"
-                f"  [{'bold' if is_selected else 'dim'}]{total}[/{'bold' if is_selected else 'dim'}]"
-                f"  [dim]({count})[/dim]"
-            )
-            lines.append(line)
-        self.update("\n".join(lines))
+            dim_or_bold = "bold" if is_selected else "dim"
+
+            output.append(f" {cursor} ", style=dim_or_bold)
+            output.append(name, style=color)
+            if name == self._active_filter:
+                output.append(" *", style="yellow")
+            output.append(f"  {total}", style=dim_or_bold)
+            output.append(f"  ({count})", style="dim")
+
+        self.update(output)
 
     def _get_selected_project(self) -> str | None:
         if self._projects and self._selected_idx < len(self._projects):
