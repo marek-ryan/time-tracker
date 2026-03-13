@@ -18,14 +18,6 @@ VALID_COLORS = {
     "red", "green", "blue", "yellow", "magenta", "cyan", "white",
     "bright_red", "bright_green", "bright_blue", "bright_magenta",
     "bright_cyan", "bright_yellow",
-    # Extended 256-color names
-    "orange1", "dark_orange", "orange_red1", "indian_red", "salmon1",
-    "light_coral", "hot_pink", "deep_pink1", "medium_violet_red",
-    "gold1", "light_goldenrod1", "khaki1", "purple", "medium_purple1",
-    "blue_violet", "dark_violet", "medium_orchid", "plum1",
-    "cornflower_blue", "royal_blue1", "dodger_blue1", "deep_sky_blue1",
-    "dark_turquoise", "medium_spring_green", "spring_green1",
-    "aquamarine1", "turquoise2", "chartreuse1", "pale_green1", "sea_green1",
 }
 
 

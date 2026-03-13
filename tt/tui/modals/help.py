@@ -14,7 +14,7 @@ HELP_TEXT = """\
   [cyan]s[/cyan]            Start new session
   [cyan]a[/cyan]            Add past session
   [cyan]?[/cyan]            Toggle help
-  [cyan]q[/cyan]            Quit
+  [cyan]q[/cyan]            Quit (asks for confirmation)
 
 [bold]Timers panel  (1)[/bold]
   [cyan]j / k[/cyan]        Select timer
@@ -32,7 +32,8 @@ HELP_TEXT = """\
   [cyan]d / w / m[/cyan]    Day / Week / Month view
   [cyan]j / k[/cyan]        Older / newer period
   [cyan]↑ / ↓[/cyan]        Scroll content
-  [cyan]f[/cyan]            Toggle expanded view
+  [cyan]f[/cyan]            Toggle fullscreen expand
+  [cyan]h / l[/cyan]        Prev / next view  (expanded mode only)
   [cyan]t[/cyan]            Jump to today
 
 [bold]Log panel  (4)[/bold]
@@ -49,6 +50,7 @@ HELP_TEXT = """\
 [bold]Modals[/bold]
   [cyan]Tab[/cyan]          Next field
   [cyan]Enter[/cyan]        Confirm / save
+  [cyan]y / n[/cyan]        Yes / No in confirmation dialogs
   [cyan]Esc[/cyan]          Cancel"""
 
 

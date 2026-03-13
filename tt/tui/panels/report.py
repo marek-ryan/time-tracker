@@ -13,6 +13,7 @@ from tt.config import load_colors
 from tt.display import render_daily, render_weekly, render_monthly
 from tt.interactive import _get_range_for_period
 
+VIEW_KEYS = ["day", "week", "month"]
 VIEW_LABELS = {"day": "Day", "week": "Week", "month": "Month"}
 
 
@@ -69,7 +70,10 @@ class ReportPanel(VerticalScroll, can_focus=True):
 
         panel_width = self.content_size.width if self.content_size.width > 0 else 32
         buf = StringIO()
-        con = RichConsole(file=buf, width=panel_width, force_terminal=True, no_color=False)
+        # color_system="standard" forces ANSI 16-color codes (e.g. \x1b[92m for bright_green)
+        # which match exactly what Textual uses for its own rendering.
+        # Without this, StringIO auto-detection returns None and strips all color codes.
+        con = RichConsole(file=buf, width=panel_width, force_terminal=True, color_system="standard")
 
         if period == "day":
             render_daily(rows, colors, ref_date, con=con)
@@ -152,3 +156,18 @@ class ReportPanel(VerticalScroll, can_focus=True):
             projects.display = True
             log.display = True
             left_col.styles.width = 36
+
+    # ── h/l cycle views in expanded mode ─────────────────────────
+    def on_key(self, event) -> None:
+        if not self._expanded:
+            return
+        if event.key == "h":
+            idx = VIEW_KEYS.index(self._view)
+            self._view = VIEW_KEYS[(idx - 1) % len(VIEW_KEYS)]
+            self.refresh_data()
+            event.stop()
+        elif event.key == "l":
+            idx = VIEW_KEYS.index(self._view)
+            self._view = VIEW_KEYS[(idx + 1) % len(VIEW_KEYS)]
+            self.refresh_data()
+            event.stop()

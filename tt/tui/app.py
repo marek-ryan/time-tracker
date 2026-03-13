@@ -123,23 +123,16 @@ class TimeTrackerApp(App):
 
     def action_request_quit(self) -> None:
         active = db.get_all_active()
+        from tt.tui.modals.quit_confirm import QuitConfirmModal
+        self.push_screen(QuitConfirmModal(active_count=len(active)), self._on_quit_confirmed)
+
+    def _on_quit_confirmed(self, confirmed: bool) -> None:
+        if not confirmed:
+            return
+        active = db.get_all_active()
         if active:
-            count = len(active)
-            label = "timer" if count == 1 else "timers"
-            self.notify(
-                f"{count} {label} still running. Press q again to quit and stop them.",
-                severity="warning",
-                timeout=4,
-            )
-            self._quit_confirmed = getattr(self, "_quit_confirmed", False)
-            if self._quit_confirmed:
-                db.stop_all_sessions()
-                self.exit()
-            else:
-                self._quit_confirmed = True
-        else:
-            self.exit()
+            db.stop_all_sessions()
+        self.exit()
 
     def on_key(self, event) -> None:
-        if event.key != "q":
-            self._quit_confirmed = False
+        pass
