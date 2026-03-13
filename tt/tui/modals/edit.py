@@ -7,7 +7,7 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical
 from textual.screen import ModalScreen
-from textual.widgets import Input, Label, Static
+from textual.widgets import Input, Label, ListView, ListItem, Static
 
 from tt import db
 from tt.config import assign_color, load_colors
@@ -22,6 +22,7 @@ class EditSessionModal(ModalScreen):
     def __init__(self, session: sqlite3.Row) -> None:
         super().__init__()
         self._session = session
+        self._all_projects: list[str] = []
 
     def compose(self) -> ComposeResult:
         start_local = datetime.fromisoformat(self._session["start_ts"]).astimezone()
@@ -31,6 +32,7 @@ class EditSessionModal(ModalScreen):
             yield Label(f"Edit Session — {header}", id="modal-title")
             yield Label("Project", classes="field-label")
             yield Input(value=self._session["project"], id="project-input", placeholder="Project name")
+            yield ListView(id="project-list")
             yield Label("Date (YYYY-MM-DD)", classes="field-label")
             yield Input(value=start_local.strftime("%Y-%m-%d"), id="date-input", placeholder="YYYY-MM-DD")
             yield Label("Start (HH:MM)", classes="field-label")
@@ -41,12 +43,29 @@ class EditSessionModal(ModalScreen):
             yield Input(value=self._session["note"] or "", id="note-input", placeholder="Optional note")
             yield Label("", id="error-label")
             yield Static(
-                "[dim]Tab[/dim]: next field  [dim]Enter[/dim]: save  [dim]Esc[/dim]: cancel",
+                "[dim]Tab[/dim]: next field  [dim]↑↓[/dim]: pick project  "
+                "[dim]Enter[/dim]: save  [dim]Esc[/dim]: cancel",
                 id="modal-hint",
             )
 
     def on_mount(self) -> None:
+        self._all_projects = db.get_projects()
+        self._populate_list(self._all_projects)
+        lv = self.query_one("#project-list", ListView)
+        lv.can_focus = False
         self.query_one("#project-input", Input).focus()
+
+    def _populate_list(self, projects: list[str]) -> None:
+        lv = self.query_one("#project-list", ListView)
+        lv.clear()
+        for p in projects:
+            lv.append(ListItem(Label(p), name=p))
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        if event.input.id == "project-input":
+            text = event.value.strip().lower()
+            filtered = [p for p in self._all_projects if text in p.lower()] if text else self._all_projects
+            self._populate_list(filtered)
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         if event.input.id in ("project-input", "date-input", "start-input", "end-input"):
@@ -55,9 +74,35 @@ class EditSessionModal(ModalScreen):
             self._save()
 
     def on_key(self, event) -> None:
+        focused = self.focused
+        proj_input = self.query_one("#project-input", Input)
+        lv = self.query_one("#project-list", ListView)
+
+        if event.key == "down" and focused == proj_input:
+            lv.action_cursor_down()
+            self._sync_list_to_input()
+            event.stop()
+            return
+        if event.key == "up" and focused == proj_input:
+            lv.action_cursor_up()
+            self._sync_list_to_input()
+            event.stop()
+            return
+
         if event.key == "enter":
             self._save()
             event.stop()
+
+    def _sync_list_to_input(self) -> None:
+        lv = self.query_one("#project-list", ListView)
+        highlighted = lv.highlighted_child
+        if highlighted is not None and highlighted.name:
+            self.query_one("#project-input", Input).value = highlighted.name
+
+    def on_list_view_selected(self, event: ListView.Selected) -> None:
+        if event.item.name:
+            self.query_one("#project-input", Input).value = event.item.name
+            self.query_one("#date-input", Input).focus()
 
     def _save(self) -> None:
         project_str = self.query_one("#project-input", Input).value.strip()
@@ -93,7 +138,6 @@ class EditSessionModal(ModalScreen):
             error_label.update("[red]End must be after start[/red]")
             return
 
-        # Handle project change
         new_project = project_str if project_str != self._session["project"] else None
         if new_project:
             colors = load_colors()

@@ -49,7 +49,10 @@ Screen {
     border: round #444444;
     border-title-align: left;
     padding: 0 1;
-    overflow-y: auto;
+}
+
+#report-content {
+    height: auto;
 }
 
 /* ── Focus styling (LazyGit-inspired: bright border on active panel) ──────── */
@@ -64,7 +67,8 @@ Screen {
     border-title-color: #e78a4e;
 }
 
-#report-panel:focus {
+#report-panel:focus,
+#report-panel:focus-within {
     border: round #e78a4e;
     border-title-color: #e78a4e;
 }
@@ -224,7 +228,10 @@ ListView > ListItem.--highlight {
 
 #color-list {
     height: auto;
-    max-height: 16;
-    overflow-y: auto;
     padding: 0;
+}
+
+#color-scroll {
+    height: 16;
+    min-height: 8;
 }
