@@ -133,7 +133,18 @@ def cmd_edit(args: argparse.Namespace) -> None:
         _err.print("[red]End time must be after start time.[/red]")
         sys.exit(1)
 
+    new_project = args.project if args.project else None
+    if new_project:
+        colors = load_colors()
+        assign_color(new_project, colors)
+
     db.update_session(row["id"], start_dt, end_dt, note=args.note)
+    if new_project:
+        from tt.db import get_conn
+        with get_conn() as conn:
+            conn.execute("UPDATE sessions SET project = ? WHERE id = ?", (new_project, row["id"]))
+
+    display_project = new_project or row["project"]
     duration = (end_dt - start_dt).total_seconds()
     h = int(duration) // 3600
     m = (int(duration) % 3600) // 60
@@ -141,7 +152,7 @@ def cmd_edit(args: argparse.Namespace) -> None:
     local_end = end_dt.astimezone()
     console.print(
         f"[dim]Updated row[/dim] [bold]#{args.row}[/bold] [dim]—[/dim] "
-        f"{row['project']} {local_start.strftime('%H:%M')}–{local_end.strftime('%H:%M')} ({h}h {m:02d}m)"
+        f"{display_project} {local_start.strftime('%H:%M')}–{local_end.strftime('%H:%M')} ({h}h {m:02d}m)"
     )
 
 
@@ -443,6 +454,7 @@ examples:
   tt edit 1 --end 22:00                Fix end time on row #1 (most recent)
   tt edit 1 -n "updated note"          Update note on row #1
   tt edit 2 --start 09:00 --end 17:00  Fix both times on row #2
+  tt edit 1 -p NewProject              Change project name on row #1
   tt delete 3                          Delete row #3 (with confirmation)
   tt export                            Export markdown to Obsidian vault
   tt list                              Show all known projects
@@ -502,6 +514,7 @@ colors:
     p_edit.add_argument("--start", default=None, metavar="HH:MM", help="New start time")
     p_edit.add_argument("--end", default=None, metavar="HH:MM", help="New end time")
     p_edit.add_argument("-n", "--note", default=None, metavar="TEXT", help="Session note")
+    p_edit.add_argument("-p", "--project", default=None, metavar="NAME", help="Change project name")
     p_edit.set_defaults(func=cmd_edit)
 
     # delete

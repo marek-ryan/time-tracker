@@ -10,6 +10,7 @@ from textual.screen import ModalScreen
 from textual.widgets import Input, Label, Static
 
 from tt import db
+from tt.config import assign_color, load_colors
 from tt.tui.utils import parse_hhmm
 
 
@@ -28,6 +29,8 @@ class EditSessionModal(ModalScreen):
         header = f"{self._session['project']}"
         with Vertical(id="edit-dialog"):
             yield Label(f"Edit Session — {header}", id="modal-title")
+            yield Label("Project", classes="field-label")
+            yield Input(value=self._session["project"], id="project-input", placeholder="Project name")
             yield Label("Date (YYYY-MM-DD)", classes="field-label")
             yield Input(value=start_local.strftime("%Y-%m-%d"), id="date-input", placeholder="YYYY-MM-DD")
             yield Label("Start (HH:MM)", classes="field-label")
@@ -43,10 +46,10 @@ class EditSessionModal(ModalScreen):
             )
 
     def on_mount(self) -> None:
-        self.query_one("#start-input", Input).focus()
+        self.query_one("#project-input", Input).focus()
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
-        if event.input.id in ("date-input", "start-input", "end-input"):
+        if event.input.id in ("project-input", "date-input", "start-input", "end-input"):
             self.focus_next()
         elif event.input.id == "note-input":
             self._save()
@@ -57,11 +60,16 @@ class EditSessionModal(ModalScreen):
             event.stop()
 
     def _save(self) -> None:
+        project_str = self.query_one("#project-input", Input).value.strip()
         date_str = self.query_one("#date-input", Input).value.strip()
         start_str = self.query_one("#start-input", Input).value
         end_str = self.query_one("#end-input", Input).value
         note_str = self.query_one("#note-input", Input).value.strip() or None
         error_label = self.query_one("#error-label", Label)
+
+        if not project_str:
+            error_label.update("[red]Project name cannot be empty[/red]")
+            return
 
         try:
             new_date = date.fromisoformat(date_str)
@@ -85,7 +93,13 @@ class EditSessionModal(ModalScreen):
             error_label.update("[red]End must be after start[/red]")
             return
 
-        db.update_session_full(self._session["id"], start_utc, end_utc, note_str)
+        # Handle project change
+        new_project = project_str if project_str != self._session["project"] else None
+        if new_project:
+            colors = load_colors()
+            assign_color(new_project, colors)
+
+        db.update_session_full(self._session["id"], start_utc, end_utc, note_str, project=new_project)
         self.dismiss(True)
 
     def action_dismiss_modal(self) -> None:

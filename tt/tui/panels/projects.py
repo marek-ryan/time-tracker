@@ -20,6 +20,7 @@ class ProjectsPanel(Static, can_focus=True):
         Binding("escape", "clear_filter", "Clear", show=False),
         Binding("s", "start_for_project", "Start here", show=True),
         Binding("r", "rename_project", "Rename", show=True),
+        Binding("c", "change_color", "Color", show=True),
     ]
 
     def __init__(self, **kwargs) -> None:
@@ -123,6 +124,25 @@ class ProjectsPanel(Static, can_focus=True):
             from tt.tui.panels.log import LogPanel
             self.app.query_one(LogPanel).set_filter(None)
         self.app.notify(f"Renamed to: {new_name}", timeout=2)
+        self.refresh_data()
+        from tt.tui.panels.log import LogPanel
+        from tt.tui.panels.report import ReportPanel
+        try:
+            self.app.query_one(LogPanel).refresh_data()
+            self.app.query_one(ReportPanel).refresh_data()
+        except Exception:
+            pass
+
+    def action_change_color(self) -> None:
+        project = self._get_selected_project()
+        if project is None:
+            return
+        from tt.tui.modals.color_picker import ColorPickerModal
+        self.app.push_screen(ColorPickerModal(project), self._on_color_done)
+
+    def _on_color_done(self, color: str | None) -> None:
+        if color is None:
+            return
         self.refresh_data()
         from tt.tui.panels.log import LogPanel
         from tt.tui.panels.report import ReportPanel

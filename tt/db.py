@@ -236,14 +236,21 @@ def update_session(session_id: int, start_dt: datetime, end_dt: datetime, note: 
             )
 
 
-def update_session_full(session_id: int, start_dt: datetime, end_dt: datetime, note: str | None) -> None:
-    """Update all fields including note (None clears it). For TUI use."""
+def update_session_full(session_id: int, start_dt: datetime, end_dt: datetime, note: str | None, project: str | None = None) -> None:
+    """Update all fields including note (None clears it). For TUI use.
+    If project is provided, also updates the project name."""
     duration = (end_dt - start_dt).total_seconds()
     with get_conn() as conn:
-        conn.execute(
-            "UPDATE sessions SET start_ts = ?, end_ts = ?, duration_sec = ?, note = ? WHERE id = ?",
-            (start_dt.isoformat(), end_dt.isoformat(), duration, note, session_id),
-        )
+        if project is not None:
+            conn.execute(
+                "UPDATE sessions SET project = ?, start_ts = ?, end_ts = ?, duration_sec = ?, note = ? WHERE id = ?",
+                (project, start_dt.isoformat(), end_dt.isoformat(), duration, note, session_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE sessions SET start_ts = ?, end_ts = ?, duration_sec = ?, note = ? WHERE id = ?",
+                (start_dt.isoformat(), end_dt.isoformat(), duration, note, session_id),
+            )
 
 
 def delete_session(session_id: int) -> bool:

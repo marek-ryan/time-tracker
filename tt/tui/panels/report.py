@@ -14,6 +14,9 @@ from tt.interactive import _get_range_for_period
 
 VIEW_LABELS = {"day": "Day", "week": "Week", "month": "Month"}
 
+# Height steps for expand/shrink (in lines)
+_HEIGHT_STEP = 4
+
 
 class ReportPanel(Static, can_focus=True):
     BORDER_TITLE = "[3]-Report"
@@ -25,6 +28,9 @@ class ReportPanel(Static, can_focus=True):
         Binding("j", "older", "Older", show=False),
         Binding("k", "newer", "Newer", show=False),
         Binding("t", "today", "Today", show=False),
+        Binding("f", "toggle_expand", "Expand", show=True),
+        Binding("up", "scroll_content_up", "Scroll↑", show=False),
+        Binding("down", "scroll_content_down", "Scroll↓", show=False),
     ]
 
     def __init__(self, **kwargs) -> None:
@@ -32,6 +38,7 @@ class ReportPanel(Static, can_focus=True):
         self._view: str = "week"
         self._offsets: dict[str, int] = {"day": 0, "week": 0, "month": 0}
         self._project_filter: str | None = None
+        self._expanded: bool = False
 
     def on_mount(self) -> None:
         self._update_title()
@@ -44,7 +51,8 @@ class ReportPanel(Static, can_focus=True):
 
     def _update_title(self) -> None:
         label = VIEW_LABELS[self._view]
-        self.border_title = f"[3]-Report — {label}"
+        expand_indicator = " ◆" if self._expanded else ""
+        self.border_title = f"[3]-Report — {label}{expand_indicator}"
 
     def refresh_data(self) -> None:
         self._update_title()
@@ -112,3 +120,32 @@ class ReportPanel(Static, can_focus=True):
         if self._offsets[self._view] != 0:
             self._offsets[self._view] = 0
             self.refresh_data()
+
+    # ── Expand / collapse ─────────────────────────────────────────
+    def action_toggle_expand(self) -> None:
+        self._expanded = not self._expanded
+        self._apply_expand_state()
+        self._update_title()
+
+    def _apply_expand_state(self) -> None:
+        from tt.tui.panels.timers import TimersPanel
+        from tt.tui.panels.projects import ProjectsPanel
+        try:
+            timers = self.app.query_one(TimersPanel)
+            projects = self.app.query_one(ProjectsPanel)
+        except Exception:
+            return
+
+        if self._expanded:
+            timers.display = False
+            projects.display = False
+        else:
+            timers.display = True
+            projects.display = True
+
+    # ── Content scrolling ─────────────────────────────────────────
+    def action_scroll_content_up(self) -> None:
+        self.scroll_up(animate=False)
+
+    def action_scroll_content_down(self) -> None:
+        self.scroll_down(animate=False)

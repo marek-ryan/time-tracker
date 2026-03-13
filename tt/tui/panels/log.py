@@ -216,7 +216,9 @@ class LogPanel(Vertical, can_focus=False):
         if result:
             self.refresh_data()
             from tt.tui.panels.report import ReportPanel
+            from tt.tui.panels.projects import ProjectsPanel
             self.app.query_one(ReportPanel).refresh_data()
+            self.app.query_one(ProjectsPanel).refresh_data()
 
     def action_delete_session(self) -> None:
         ids_to_delete = list(self._selected_ids) if self._selected_ids else []

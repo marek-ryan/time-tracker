@@ -25,17 +25,20 @@ HELP_TEXT = """\
   [cyan]Enter / Space[/cyan] Filter log & report by project
   [cyan]s[/cyan]            Start session for selected project
   [cyan]r[/cyan]            Rename selected project
+  [cyan]c[/cyan]            Change project color
   [cyan]Esc[/cyan]          Clear filter
 
 [bold]Report panel  (3)[/bold]
   [cyan]d / w / m[/cyan]    Day / Week / Month view
   [cyan]j / k[/cyan]        Older / newer period
+  [cyan]↑ / ↓[/cyan]        Scroll content
+  [cyan]f[/cyan]            Toggle expanded view
   [cyan]t[/cyan]            Jump to today
 
 [bold]Log panel  (4)[/bold]
   [cyan]j / k[/cyan]        Navigate
   [cyan]g[/cyan]            Top        [cyan]G[/cyan]  Bottom
-  [cyan]e[/cyan]            Edit selected session
+  [cyan]e[/cyan]            Edit selected session (incl. project name)
   [cyan]d[/cyan]            Delete selected / marked
   [cyan]Space[/cyan]        Toggle multi-select mark
   [cyan]m[/cyan]            Merge marked sessions (2+)
