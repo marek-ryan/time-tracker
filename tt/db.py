@@ -99,6 +99,28 @@ def get_active_by_id(session_id: int) -> sqlite3.Row | None:
         ).fetchone()
 
 
+def update_active_session(
+    session_id: int,
+    start_utc: datetime,
+    note: str | None,
+    *,
+    project: str | None = None,
+) -> None:
+    """Update mutable fields on a running active session."""
+    with get_conn() as conn:
+        if project is not None:
+            conn.execute(
+                "UPDATE active SET project = ?, start_ts = ?, note = ? WHERE id = ?",
+                (project, start_utc.isoformat(), note, session_id),
+            )
+        else:
+            conn.execute(
+                "UPDATE active SET start_ts = ?, note = ? WHERE id = ?",
+                (start_utc.isoformat(), note, session_id),
+            )
+        conn.commit()
+
+
 def start_session(project: str, note: str | None = None) -> tuple[int, datetime]:
     """Insert into active table. Returns (row_id, start_ts_utc)."""
     now = datetime.now(timezone.utc)

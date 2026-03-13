@@ -18,6 +18,7 @@ HELP_TEXT = """\
 
 [bold]Timers panel  (1)[/bold]
   [cyan]j / k[/cyan]        Select timer
+  [cyan]e[/cyan]            Edit timer (project, start time, note)
   [cyan]x[/cyan]            Stop selected timer
 
 [bold]Projects panel  (2)[/bold]
