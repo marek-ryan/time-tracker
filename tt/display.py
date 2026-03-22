@@ -74,7 +74,7 @@ def render_log(rows: list[sqlite3.Row], colors: dict[str, str]) -> None:
         color = get_project_color(project, colors)
         row_data = [
             str(i),
-            start_dt.strftime("%Y-%m-%d"),
+            start_dt.strftime("%a %Y-%m-%d"),
             Text(project, style=color),
             start_dt.strftime("%H:%M"),
             end_dt.strftime("%H:%M"),

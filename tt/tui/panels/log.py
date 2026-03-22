@@ -24,6 +24,7 @@ class LogPanel(Vertical, can_focus=False):
         Binding("space", "toggle_select", "Select", show=True),
         Binding("m", "merge_sessions", "Merge"),
         Binding("r", "resume_session", "Resume"),
+        Binding("f", "toggle_expand", "Expand", show=True),
         Binding("escape", "clear_selection", "Clear", show=False),
     ]
 
@@ -34,6 +35,7 @@ class LogPanel(Vertical, can_focus=False):
         self._selected_ids: set[int] = set()
         self._project_filter: str | None = None
         self._filter_active: bool = False
+        self._expanded: bool = False
 
     def compose(self) -> ComposeResult:
         yield Input(placeholder="Filter… (Esc to clear)", id="log-filter-input")
@@ -44,7 +46,7 @@ class LogPanel(Vertical, can_focus=False):
         table = self.query_one(DataTable)
         table.add_column(" ", key="mark", width=2)
         table.add_column("#", key="num", width=4)
-        table.add_column("Date", key="date", width=11)
+        table.add_column("Date", key="date", width=15)
         table.add_column("Project", key="project", width=14)
         table.add_column("Start", key="start", width=6)
         table.add_column("End", key="end", width=6)
@@ -87,7 +89,7 @@ class LogPanel(Vertical, can_focus=False):
             row_key = table.add_row(
                 mark,
                 str(i),
-                start_dt.strftime("%Y-%m-%d"),
+                start_dt.strftime("%a %Y-%m-%d"),
                 project_cell,
                 start_dt.strftime("%H:%M"),
                 end_dt.strftime("%H:%M"),
@@ -107,10 +109,11 @@ class LogPanel(Vertical, can_focus=False):
             table.move_cursor(row=min(prev_cursor, max(0, len(self._session_ids) - 1)))
 
         # Update border title (plain text — border_title markup is fragile in Textual 8)
+        expand_indicator = " ◆" if self._expanded else ""
         if self._project_filter:
-            self.border_title = f"[4]-Log · {self._project_filter}"
+            self.border_title = f"[4]-Log · {self._project_filter}{expand_indicator}"
         else:
-            self.border_title = "[4]-Log"
+            self.border_title = f"[4]-Log{expand_indicator}"
 
     def set_filter(self, project: str | None) -> None:
         self._project_filter = project
@@ -135,6 +138,9 @@ class LogPanel(Vertical, can_focus=False):
     # ── Key handling for j/k on the table ─────────────────────────────────────
 
     def on_key(self, event) -> None:
+        if self._expanded and event.key in ("h", "l"):
+            event.stop()
+            return
         table = self.query_one(DataTable)
         if event.key == "j":
             table.action_cursor_down()
@@ -180,6 +186,18 @@ class LogPanel(Vertical, can_focus=False):
         self.query_one(DataTable).focus()
 
     # ── Actions ───────────────────────────────────────────────────────────────
+
+    def action_toggle_expand(self) -> None:
+        self._expanded = not self._expanded
+        self._apply_expand_state()
+        self.refresh_data()
+
+    def _apply_expand_state(self) -> None:
+        try:
+            left_col = self.app.query_one("#left-column")
+        except Exception:
+            return
+        left_col.display = not self._expanded
 
     def action_toggle_select(self) -> None:
         sid = self._get_current_session_id()
