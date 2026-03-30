@@ -20,40 +20,51 @@ TABS = ["Day", "Week", "Month"]
 PERIOD_KEYS = ["day", "week", "month"]
 
 
+def _local_midnight_to_utc(year: int, month: int, day: int) -> datetime:
+    """Convert a local date's midnight to UTC, respecting DST.
+
+    Uses a naive datetime (implicitly local time) so Python picks the correct
+    DST offset for that specific date, rather than inheriting the current offset.
+    """
+    return datetime(year, month, day).astimezone(timezone.utc)
+
+
 def _get_range_for_period(period: str, offset: int) -> tuple[datetime, datetime, datetime]:
     """Return (start_utc, end_utc, ref_utc) for the given period shifted by offset steps.
 
     offset=0 is current period, offset=-1 is previous, etc. Offset must be <= 0.
     """
-    local_now = datetime.now(timezone.utc).astimezone()
+    today = datetime.now().date()
 
     if period == "day":
-        day_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
-        day_start += timedelta(days=offset)
-        start_utc = day_start.astimezone(timezone.utc)
-        return start_utc, start_utc + timedelta(days=1), start_utc
+        target = today + timedelta(days=offset)
+        next_day = target + timedelta(days=1)
+        start_utc = _local_midnight_to_utc(target.year, target.month, target.day)
+        end_utc = _local_midnight_to_utc(next_day.year, next_day.month, next_day.day)
+        return start_utc, end_utc, start_utc
 
     if period == "week":
-        week_start = local_now - timedelta(days=local_now.weekday())
-        week_start = week_start.replace(hour=0, minute=0, second=0, microsecond=0)
-        week_start += timedelta(weeks=offset)
-        start_utc = week_start.astimezone(timezone.utc)
-        return start_utc, start_utc + timedelta(days=7), start_utc
+        week_start = today - timedelta(days=today.weekday()) + timedelta(weeks=offset)
+        week_end = week_start + timedelta(days=7)
+        start_utc = _local_midnight_to_utc(week_start.year, week_start.month, week_start.day)
+        end_utc = _local_midnight_to_utc(week_end.year, week_end.month, week_end.day)
+        return start_utc, end_utc, start_utc
 
     # month
-    month_start = local_now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
-    target_month = month_start.month + offset  # offset <= 0
-    target_year = month_start.year
+    target_month = today.month + offset
+    target_year = today.year
     while target_month <= 0:
         target_month += 12
         target_year -= 1
-    month_start = month_start.replace(year=target_year, month=target_month)
-    start_utc = month_start.astimezone(timezone.utc)
-    if month_start.month == 12:
-        next_month = month_start.replace(year=month_start.year + 1, month=1)
+    while target_month > 12:
+        target_month -= 12
+        target_year += 1
+    start_utc = _local_midnight_to_utc(target_year, target_month, 1)
+    if target_month == 12:
+        end_utc = _local_midnight_to_utc(target_year + 1, 1, 1)
     else:
-        next_month = month_start.replace(month=month_start.month + 1)
-    return start_utc, next_month.astimezone(timezone.utc), start_utc
+        end_utc = _local_midnight_to_utc(target_year, target_month + 1, 1)
+    return start_utc, end_utc, start_utc
 
 
 def _render_to_string(period: str, rows: list[sqlite3.Row], colors: dict[str, str], ref_date: datetime, width: int) -> str:
