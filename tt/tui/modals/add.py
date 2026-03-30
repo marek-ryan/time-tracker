@@ -10,7 +10,7 @@ from textual.widgets import Input, Label, ListView, ListItem, Static
 
 from tt import db
 from tt.config import assign_color, load_colors
-from tt.tui.utils import parse_hhmm
+from tt.tui.utils import parse_hhmm, day_of_week_label, compute_duration_label, adjust_time, adjust_date
 
 
 class AddSessionModal(ModalScreen):
@@ -30,15 +30,17 @@ class AddSessionModal(ModalScreen):
             yield ListView(id="project-list")
             yield Label("Date (YYYY-MM-DD)", classes="field-label")
             yield Input(value=date.today().isoformat(), id="date-input", placeholder="YYYY-MM-DD")
+            yield Label("", id="date-preview")
             yield Label("Start (HH:MM)", classes="field-label")
             yield Input(id="start-input", placeholder="09:00")
             yield Label("End (HH:MM)", classes="field-label")
             yield Input(id="end-input", placeholder="17:00")
+            yield Label("", id="duration-preview")
             yield Label("Note", classes="field-label")
             yield Input(id="note-input", placeholder="Optional note")
             yield Label("", id="error-label")
             yield Static(
-                "[dim]Tab[/dim]: next field  [dim]Enter[/dim]: save  [dim]Esc[/dim]: cancel",
+                "[dim]Tab[/dim]: next  [dim]Enter[/dim]: save  [dim]Esc[/dim]: cancel  [dim]Ctrl+↑↓[/dim]: ±15m/±1d  [dim]Ctrl+Shift+↑↓[/dim]: ±1h",
                 id="modal-hint",
             )
 
@@ -48,6 +50,8 @@ class AddSessionModal(ModalScreen):
         lv = self.query_one("#project-list", ListView)
         lv.can_focus = False
         self.query_one("#project-input", Input).focus()
+        date_val = self.query_one("#date-input", Input).value.strip()
+        self.query_one("#date-preview", Label).update(day_of_week_label(date_val))
 
     def _populate_list(self, projects: list[str]) -> None:
         lv = self.query_one("#project-list", ListView)
@@ -60,6 +64,15 @@ class AddSessionModal(ModalScreen):
             text = event.value.strip().lower()
             filtered = [p for p in self._all_projects if text in p.lower()] if text else self._all_projects
             self._populate_list(filtered)
+        elif event.input.id == "date-input":
+            self.query_one("#date-preview", Label).update(day_of_week_label(event.value.strip()))
+        elif event.input.id in ("start-input", "end-input"):
+            self._refresh_duration_preview()
+
+    def _refresh_duration_preview(self) -> None:
+        start_val = self.query_one("#start-input", Input).value.strip()
+        end_val = self.query_one("#end-input", Input).value.strip()
+        self.query_one("#duration-preview", Label).update(compute_duration_label(start_val, end_val))
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
         if event.input.id in ("project-input", "date-input", "start-input", "end-input"):
@@ -71,6 +84,42 @@ class AddSessionModal(ModalScreen):
         focused = self.focused
         proj_input = self.query_one("#project-input", Input)
         lv = self.query_one("#project-list", ListView)
+
+        # Ctrl+Up/Down: adjust date ±1 day or time ±15min
+        # Ctrl+Shift+Up/Down: adjust time ±1h
+        if isinstance(focused, Input) and focused.id in ("date-input", "start-input", "end-input"):
+            delta = None
+            if focused.id == "date-input":
+                if event.key == "ctrl+up":
+                    new_val = adjust_date(focused.value.strip(), 1)
+                    if new_val:
+                        focused.value = new_val
+                        self.query_one("#date-preview", Label).update(day_of_week_label(new_val))
+                    event.stop()
+                    return
+                elif event.key == "ctrl+down":
+                    new_val = adjust_date(focused.value.strip(), -1)
+                    if new_val:
+                        focused.value = new_val
+                        self.query_one("#date-preview", Label).update(day_of_week_label(new_val))
+                    event.stop()
+                    return
+            else:
+                if event.key == "ctrl+up":
+                    delta = 15
+                elif event.key == "ctrl+down":
+                    delta = -15
+                elif event.key == "ctrl+shift+up":
+                    delta = 60
+                elif event.key == "ctrl+shift+down":
+                    delta = -60
+                if delta is not None:
+                    new_val = adjust_time(focused.value.strip(), delta)
+                    if new_val:
+                        focused.value = new_val
+                        self._refresh_duration_preview()
+                    event.stop()
+                    return
 
         if event.key == "down" and focused == proj_input:
             lv.action_cursor_down()

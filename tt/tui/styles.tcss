@@ -114,6 +114,14 @@ DataTable > .datatable--even-row {
     background: #222222;
 }
 
+#log-detail-bar {
+    height: auto;
+    max-height: 3;
+    padding: 0 1;
+    color: $text-muted;
+    background: #1a1a2e;
+}
+
 /* ── Footer ───────────────────────────────────────────────────────────────── */
 
 Footer {
@@ -166,6 +174,13 @@ ModalScreen {
 .field-label {
     color: $text-muted;
     margin-top: 1;
+}
+
+#date-preview,
+#duration-preview {
+    height: 1;
+    padding: 0 1;
+    color: $text-muted;
 }
 
 Input {

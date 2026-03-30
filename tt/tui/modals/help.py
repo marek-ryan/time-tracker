@@ -46,6 +46,7 @@ HELP_TEXT = """\
   [cyan]Space[/cyan]        Toggle multi-select mark
   [cyan]m[/cyan]            Merge marked sessions (2+)
   [cyan]r[/cyan]            Resume selected session (⏸ paused: resumes instantly)
+  [cyan]y[/cyan]            Copy note to clipboard
   [cyan]/[/cyan]            Filter by project / note
   [cyan]Esc[/cyan]          Clear selection / filter
 
@@ -53,6 +54,8 @@ HELP_TEXT = """\
   [cyan]Tab[/cyan]          Next field
   [cyan]Enter[/cyan]        Confirm / save
   [cyan]y / n[/cyan]        Yes / No in confirmation dialogs
+  [cyan]Ctrl+↑/↓[/cyan]    ±15 min (time) or ±1 day (date)
+  [cyan]Ctrl+Shift+↑/↓[/cyan] ±1 hour (time fields)
   [cyan]Esc[/cyan]          Cancel"""
 
 

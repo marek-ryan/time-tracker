@@ -24,6 +24,7 @@ class LogPanel(Vertical, can_focus=False):
         Binding("space", "toggle_select", "Select", show=True),
         Binding("m", "merge_sessions", "Merge"),
         Binding("r", "resume_session", "Resume"),
+        Binding("y", "copy_note", "Copy note", show=True),
         Binding("f", "toggle_expand", "Expand", show=True),
         Binding("escape", "clear_selection", "Clear", show=False),
     ]
@@ -40,6 +41,7 @@ class LogPanel(Vertical, can_focus=False):
     def compose(self) -> ComposeResult:
         yield Input(placeholder="Filter… (Esc to clear)", id="log-filter-input")
         yield DataTable(id="log-table", cursor_type="row", zebra_stripes=False)
+        yield Static("", id="log-detail-bar")
 
     def on_mount(self) -> None:
         self.query_one("#log-filter-input").display = False
@@ -115,6 +117,8 @@ class LogPanel(Vertical, can_focus=False):
         else:
             self.border_title = f"[4]-Log{expand_indicator}"
 
+        self._update_detail_bar()
+
     def set_filter(self, project: str | None) -> None:
         self._project_filter = project
         self._selected_ids.clear()
@@ -135,6 +139,32 @@ class LogPanel(Vertical, can_focus=False):
             return None
         return db.get_session_by_id(sid)
 
+    def _update_detail_bar(self) -> None:
+        bar = self.query_one("#log-detail-bar", Static)
+        session = self._get_current_session()
+        if session is None:
+            bar.update("")
+            return
+        note = session["note"] or ""
+        if note:
+            bar.update(f"[dim]Note:[/dim] {note}")
+        else:
+            bar.update("[dim](no note)[/dim]")
+
+    def on_data_table_row_highlighted(self, event) -> None:
+        self._update_detail_bar()
+
+    def action_copy_note(self) -> None:
+        session = self._get_current_session()
+        if session is None:
+            return
+        note = session["note"]
+        if not note:
+            self.app.notify("No note to copy", severity="warning", timeout=2)
+            return
+        self.app.copy_to_clipboard(note)
+        self.app.notify("Note copied", timeout=2)
+
     # ── Key handling for j/k on the table ─────────────────────────────────────
 
     def on_key(self, event) -> None:
@@ -144,16 +174,20 @@ class LogPanel(Vertical, can_focus=False):
         table = self.query_one(DataTable)
         if event.key == "j":
             table.action_cursor_down()
+            self._update_detail_bar()
             event.stop()
         elif event.key == "k":
             table.action_cursor_up()
+            self._update_detail_bar()
             event.stop()
         elif event.key == "g":
             table.move_cursor(row=0)
+            self._update_detail_bar()
             event.stop()
         elif event.key == "G":
             if self._session_ids:
                 table.move_cursor(row=len(self._session_ids) - 1)
+            self._update_detail_bar()
             event.stop()
         elif event.key == "slash":
             self._show_filter_input()
