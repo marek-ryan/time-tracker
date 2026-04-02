@@ -13,6 +13,7 @@ from rich.console import Console
 from tt import db
 from tt.config import assign_color, load_colors, rename_project_color
 from tt.display import console, render_log, render_status, render_stop_summary
+from tt.time_utils import split_session_by_day
 
 _err = Console(stderr=True)
 
@@ -191,10 +192,21 @@ def _fmt_dur(seconds: float) -> str:
     return f"{m}m"
 
 
-def _md_section(title: str, rows: list, active_project: str | None = None, active_elapsed: float = 0) -> str:
+def _md_section(
+    title: str,
+    rows: list,
+    active_project: str | None = None,
+    active_elapsed: float = 0,
+    date_range: tuple[date, date] | None = None,
+) -> str:
     by_project: dict[str, float] = defaultdict(float)
     for row in rows:
-        by_project[row["project"]] += row["duration_sec"]
+        if date_range:
+            for day, secs in split_session_by_day(row["start_ts"], row["end_ts"], row["duration_sec"]):
+                if date_range[0] <= day < date_range[1]:
+                    by_project[row["project"]] += secs
+        else:
+            by_project[row["project"]] += row["duration_sec"]
 
     if active_project:
         by_project[active_project] += active_elapsed
@@ -249,9 +261,13 @@ def _md_week_sessions(rows: list, week_start_utc: datetime) -> str:
             s = to_local(datetime.fromisoformat(row["start_ts"]))
             e = to_local(datetime.fromisoformat(row["end_ts"]))
             dur = row["duration_sec"]
-            day_total += dur
+            # For the per-row display, show actual session duration
             note_col = f" {row['note'] or ''} |" if has_notes else ""
             lines.append(f"| {row['project']} | {s.strftime('%H:%M')} | {e.strftime('%H:%M')} | {_fmt_dur(dur)} |{note_col}")
+            # For the day total, only count the portion belonging to this day
+            for split_day, split_secs in split_session_by_day(row["start_ts"], row["end_ts"], dur):
+                if split_day == day_date:
+                    day_total += split_secs
         total_pad = " |" if has_notes else ""
         lines.append(f"| | | **Total** | **{_fmt_dur(day_total)}** |{total_pad}")
         lines.append("")
@@ -276,13 +292,13 @@ def cmd_export(args: argparse.Namespace) -> None:
     day_start = local_now.replace(hour=0, minute=0, second=0, microsecond=0)
     day_start_utc = day_start.astimezone(timezone.utc)
     day_end_utc = day_start_utc + timedelta(days=1)
-    day_rows = db.get_sessions_in_range(day_start_utc, day_end_utc)
+    day_rows = db.get_sessions_overlapping_range(day_start_utc, day_end_utc)
 
     week_start = local_now - timedelta(days=local_now.weekday())
     week_start = week_start.replace(hour=0, minute=0, second=0, microsecond=0)
     week_start_utc = week_start.astimezone(timezone.utc)
     week_end_utc = week_start_utc + timedelta(days=7)
-    week_rows = db.get_sessions_in_range(week_start_utc, week_end_utc)
+    week_rows = db.get_sessions_overlapping_range(week_start_utc, week_end_utc)
 
     month_start = local_now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
     month_start_utc = month_start.astimezone(timezone.utc)
@@ -291,7 +307,7 @@ def cmd_export(args: argparse.Namespace) -> None:
     else:
         next_month = month_start.replace(month=month_start.month + 1)
     month_end_utc = next_month.astimezone(timezone.utc)
-    month_rows = db.get_sessions_in_range(month_start_utc, month_end_utc)
+    month_rows = db.get_sessions_overlapping_range(month_start_utc, month_end_utc)
 
     md = []
     md.append("# Time Tracking\n")
@@ -300,10 +316,17 @@ def cmd_export(args: argparse.Namespace) -> None:
     if active_project:
         md.append(f"> Currently tracking **{active_project}** ({_fmt_dur(active_elapsed)} elapsed)\n")
 
-    md.append(_md_section(f"Today — {local_now.strftime('%A, %b %d')}", day_rows, active_project, active_elapsed))
-    md.append(_md_section(f"This Week — W{local_now.isocalendar()[1]}", week_rows, active_project, active_elapsed))
+    day_date = day_start.date()
+    week_date = week_start.date()
+    month_date = month_start.date()
+    next_day = day_date + timedelta(days=1)
+    next_week = week_date + timedelta(days=7)
+    next_month_date = next_month.date()
+
+    md.append(_md_section(f"Today — {local_now.strftime('%A, %b %d')}", day_rows, active_project, active_elapsed, date_range=(day_date, next_day)))
+    md.append(_md_section(f"This Week — W{local_now.isocalendar()[1]}", week_rows, active_project, active_elapsed, date_range=(week_date, next_week)))
     md.append(_md_week_sessions(week_rows, week_start_utc))
-    md.append(_md_section(f"This Month — {local_now.strftime('%B %Y')}", month_rows, active_project, active_elapsed))
+    md.append(_md_section(f"This Month — {local_now.strftime('%B %Y')}", month_rows, active_project, active_elapsed, date_range=(month_date, next_month_date)))
 
     content = "\n".join(md)
 

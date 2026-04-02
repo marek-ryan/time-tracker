@@ -10,6 +10,7 @@ from rich.table import Table
 from rich.text import Text
 
 from tt.config import get_project_color
+from tt.time_utils import split_session_by_day
 
 console = Console()
 
@@ -92,9 +93,9 @@ def render_daily(rows: list[sqlite3.Row], colors: dict[str, str], date: datetime
     local_date = to_local(date).date()
     by_project: dict[str, float] = defaultdict(float)
     for row in rows:
-        start_local = to_local(datetime.fromisoformat(row["start_ts"]))
-        if start_local.date() == local_date:
-            by_project[row["project"]] += row["duration_sec"]
+        for day, secs in split_session_by_day(row["start_ts"], row["end_ts"], row["duration_sec"]):
+            if day == local_date:
+                by_project[row["project"]] += secs
 
     day_label = to_local(date).strftime("%A, %Y-%m-%d")
     c.print(f"\n[bold]{day_label}[/bold]")
@@ -136,12 +137,13 @@ def render_weekly(rows: list[sqlite3.Row], colors: dict[str, str], week_start: d
     day_project: dict[int, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     project_total: dict[str, float] = defaultdict(float)
 
+    week_start_date = to_local(week_start).date()
     for row in rows:
-        start_local = to_local(datetime.fromisoformat(row["start_ts"]))
-        day_offset = (start_local.date() - to_local(week_start).date()).days
-        if 0 <= day_offset <= 6:
-            day_project[day_offset][row["project"]] += row["duration_sec"]
-            project_total[row["project"]] += row["duration_sec"]
+        for day, secs in split_session_by_day(row["start_ts"], row["end_ts"], row["duration_sec"]):
+            day_offset = (day - week_start_date).days
+            if 0 <= day_offset <= 6:
+                day_project[day_offset][row["project"]] += secs
+                project_total[row["project"]] += secs
 
     all_projects = sorted(project_total.keys())
     if not all_projects:
@@ -207,11 +209,11 @@ def render_monthly(rows: list[sqlite3.Row], colors: dict[str, str], month_start:
     project_total: dict[str, float] = defaultdict(float)
 
     for row in rows:
-        start_local = to_local(datetime.fromisoformat(row["start_ts"]))
-        if start_local.year == local_month_start.year and start_local.month == local_month_start.month:
-            week_num = start_local.isocalendar()[1]
-            week_project[week_num][row["project"]] += row["duration_sec"]
-            project_total[row["project"]] += row["duration_sec"]
+        for day, secs in split_session_by_day(row["start_ts"], row["end_ts"], row["duration_sec"]):
+            if day.year == local_month_start.year and day.month == local_month_start.month:
+                week_num = day.isocalendar()[1]
+                week_project[week_num][row["project"]] += secs
+                project_total[row["project"]] += secs
 
     all_projects = sorted(project_total.keys())
     if not all_projects:

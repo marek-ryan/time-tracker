@@ -356,6 +356,8 @@ def get_project_stats() -> list[dict]:
 
 def get_weekly_totals(weeks: int = 8, project: str | None = None) -> list[dict]:
     """Return per-week summary for the last N weeks (newest first)."""
+    from tt.time_utils import split_session_by_day
+
     now = datetime.now()
     week_start = now - timedelta(days=now.weekday())
     week_start = week_start.replace(hour=0, minute=0, second=0, microsecond=0)
@@ -364,28 +366,38 @@ def get_weekly_totals(weeks: int = 8, project: str | None = None) -> list[dict]:
     for i in range(weeks):
         ws = week_start - timedelta(weeks=i)
         we = ws + timedelta(weeks=1)
-        ws_utc = ws.astimezone(timezone.utc)
+        # Fetch 1 extra day before to catch sessions crossing into this week
+        fetch_start = (ws - timedelta(days=1)).astimezone(timezone.utc)
         we_utc = we.astimezone(timezone.utc)
+
+        ws_date = ws.date()
+        we_date = we.date()
 
         with get_conn() as conn:
             if project:
-                row = conn.execute(
-                    "SELECT COALESCE(SUM(duration_sec), 0) FROM sessions "
+                rows = conn.execute(
+                    "SELECT start_ts, end_ts, duration_sec FROM sessions "
                     "WHERE start_ts >= ? AND start_ts < ? AND project = ?",
-                    (ws_utc.isoformat(), we_utc.isoformat(), project),
-                ).fetchone()
+                    (fetch_start.isoformat(), we_utc.isoformat(), project),
+                ).fetchall()
             else:
-                row = conn.execute(
-                    "SELECT COALESCE(SUM(duration_sec), 0) FROM sessions "
+                rows = conn.execute(
+                    "SELECT start_ts, end_ts, duration_sec FROM sessions "
                     "WHERE start_ts >= ? AND start_ts < ?",
-                    (ws_utc.isoformat(), we_utc.isoformat()),
-                ).fetchone()
+                    (fetch_start.isoformat(), we_utc.isoformat()),
+                ).fetchall()
+
+        total = 0.0
+        for row in rows:
+            for day, secs in split_session_by_day(row["start_ts"], row["end_ts"], row["duration_sec"]):
+                if ws_date <= day < we_date:
+                    total += secs
 
         label = "This week" if i == 0 else ("Last week" if i == 1 else f"{i} weeks ago")
         results.append({
             "week_start": ws,
             "label": label,
-            "total_sec": float(row[0]),
+            "total_sec": total,
         })
     return results
 
@@ -445,20 +457,42 @@ def activate_session(session_id: int) -> tuple[str, datetime, int] | None:
 
 
 def get_project_daily_total(project: str) -> float:
-    local_midnight = datetime.now().replace(hour=0, minute=0, second=0, microsecond=0)
-    utc_midnight = local_midnight.astimezone(timezone.utc)
+    from tt.time_utils import split_session_by_day
+
+    today = datetime.now().date()
+    # Look back 1 extra day to catch sessions that started yesterday but crossed midnight
+    yesterday_midnight = datetime(today.year, today.month, today.day) - timedelta(days=1)
+    utc_cutoff = yesterday_midnight.astimezone(timezone.utc)
+
     with get_conn() as conn:
-        row = conn.execute(
-            "SELECT COALESCE(SUM(duration_sec), 0) FROM sessions WHERE project = ? AND start_ts >= ?",
-            (project, utc_midnight.isoformat()),
-        ).fetchone()
-        return float(row[0])
+        rows = conn.execute(
+            "SELECT start_ts, end_ts, duration_sec FROM sessions "
+            "WHERE project = ? AND start_ts >= ?",
+            (project, utc_cutoff.isoformat()),
+        ).fetchall()
+
+    total = 0.0
+    for row in rows:
+        for day, secs in split_session_by_day(row["start_ts"], row["end_ts"], row["duration_sec"]):
+            if day == today:
+                total += secs
+    return total
 
 
 def get_sessions_in_range(start: datetime, end: datetime) -> list[sqlite3.Row]:
     with get_conn() as conn:
         return conn.execute(
             "SELECT * FROM sessions WHERE start_ts >= ? AND start_ts < ? ORDER BY start_ts ASC",
+            (start.isoformat(), end.isoformat()),
+        ).fetchall()
+
+
+def get_sessions_overlapping_range(start: datetime, end: datetime) -> list[sqlite3.Row]:
+    """Return sessions that overlap [start, end) — includes sessions that
+    started before the range but end within it (i.e. cross midnight)."""
+    with get_conn() as conn:
+        return conn.execute(
+            "SELECT * FROM sessions WHERE end_ts > ? AND start_ts < ? ORDER BY start_ts ASC",
             (start.isoformat(), end.isoformat()),
         ).fetchall()
 

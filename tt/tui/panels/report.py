@@ -63,7 +63,7 @@ class ReportPanel(VerticalScroll, can_focus=True):
         offset = self._offsets[period]
 
         start_utc, end_utc, ref_date = _get_range_for_period(period, offset)
-        rows = db.get_sessions_in_range(start_utc, end_utc)
+        rows = db.get_sessions_overlapping_range(start_utc, end_utc)
 
         if self._project_filter:
             rows = [r for r in rows if r["project"] == self._project_filter]
