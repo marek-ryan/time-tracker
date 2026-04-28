@@ -6,6 +6,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Sequence
 
 from rich.console import Console
+from rich.rule import Rule
 from rich.table import Table
 from rich.text import Text
 
@@ -57,20 +58,37 @@ def render_log(rows: list[sqlite3.Row], colors: dict[str, str]) -> None:
         return
 
     has_notes = any(row["note"] for row in rows)
+    num_w = max(len(str(len(rows))), 1)
+    proj_w = max(max((len(row["project"]) for row in rows), default=0), len("Project"))
+    dur_w = max(max((len(fmt_duration(row["duration_sec"])) for row in rows), default=0), len("Duration"))
 
-    table = Table(show_header=True, header_style="bold", box=None, padding=(0, 2))
-    table.add_column("#", style="dim", justify="right")
-    table.add_column("Date", style="dim")
-    table.add_column("Project")
-    table.add_column("Start")
-    table.add_column("End")
-    table.add_column("Duration", justify="right")
-    if has_notes:
-        table.add_column("Note", style="dim")
+    def _make_table(show_header: bool) -> Table:
+        t = Table(show_header=show_header, header_style="bold", box=None, padding=(0, 2))
+        t.add_column("#", style="dim", justify="right", width=num_w)
+        t.add_column("Date", style="dim", width=14)
+        t.add_column("Project", width=proj_w)
+        t.add_column("Start", width=5)
+        t.add_column("End", width=5)
+        t.add_column("Duration", justify="right", width=dur_w)
+        if has_notes:
+            t.add_column("Note", style="dim")
+        return t
+
+    table = _make_table(show_header=True)
+    current_week: tuple[int, int] | None = None
 
     for i, row in enumerate(rows, 1):
         start_dt = to_local(datetime.fromisoformat(row["start_ts"]))
         end_dt = to_local(datetime.fromisoformat(row["end_ts"]))
+        iso = start_dt.isocalendar()
+        wk_key = (iso[0], iso[1])
+
+        if current_week is not None and wk_key != current_week:
+            console.print(table)
+            console.print(Rule(style="dim"))
+            table = _make_table(show_header=False)
+        current_week = wk_key
+
         project = row["project"]
         color = get_project_color(project, colors)
         row_data = [
