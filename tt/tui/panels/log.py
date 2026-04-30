@@ -31,7 +31,7 @@ class LogPanel(Vertical, can_focus=False):
 
     def __init__(self, **kwargs) -> None:
         super().__init__(**kwargs)
-        self._session_ids: list[int] = []
+        self._session_ids: list[int | None] = []
         self._row_keys: dict[int, object] = {}
         self._selected_ids: set[int] = set()
         self._project_filter: str | None = None
@@ -60,7 +60,11 @@ class LogPanel(Vertical, can_focus=False):
     def refresh_data(self) -> None:
         table = self.query_one(DataTable)
         prev_cursor = table.cursor_row
-        prev_id = self._session_ids[prev_cursor] if self._session_ids and prev_cursor < len(self._session_ids) else None
+        prev_id = (
+            self._session_ids[prev_cursor]
+            if self._session_ids and prev_cursor < len(self._session_ids)
+            else None
+        )
 
         table.clear()
         self._session_ids = []
@@ -71,10 +75,19 @@ class LogPanel(Vertical, can_focus=False):
         colors = load_colors()
         rows = db.get_sessions(_LOG_DAYS, project=self._project_filter)
 
+        current_week: tuple[int, int] | None = None
+        sep_counter = 0
         for i, row in enumerate(rows, 1):
+            start_dt = datetime.fromisoformat(row["start_ts"]).astimezone()
+            iso = start_dt.isocalendar()
+            wk_key = (iso[0], iso[1])
+            if current_week is not None and wk_key != current_week:
+                self._add_separator_row(table, sep_counter)
+                sep_counter += 1
+            current_week = wk_key
+
             sid = row["id"]
             self._session_ids.append(sid)
-            start_dt = datetime.fromisoformat(row["start_ts"]).astimezone()
             end_dt = datetime.fromisoformat(row["end_ts"]).astimezone()
             color = get_project_color(row["project"], colors)
             is_selected = sid in self._selected_ids
@@ -104,11 +117,16 @@ class LogPanel(Vertical, can_focus=False):
         self._selected_ids = valid_selected
 
         # Restore cursor position
-        if prev_id and prev_id in self._session_ids:
+        if prev_id is not None and prev_id in self._session_ids:
             new_idx = self._session_ids.index(prev_id)
             table.move_cursor(row=new_idx)
-        elif prev_cursor < len(self._session_ids):
-            table.move_cursor(row=min(prev_cursor, max(0, len(self._session_ids) - 1)))
+        elif self._session_ids:
+            start = max(0, min(prev_cursor, len(self._session_ids) - 1))
+            target = self._next_real_row(start, +1)
+            if target is None:
+                target = self._next_real_row(start, -1)
+            if target is not None:
+                table.move_cursor(row=target)
 
         # Update border title (plain text — border_title markup is fragile in Textual 8)
         expand_indicator = " ◆" if self._expanded else ""
@@ -129,9 +147,23 @@ class LogPanel(Vertical, can_focus=False):
         if not self._session_ids:
             return None
         idx = table.cursor_row
-        if idx >= len(self._session_ids):
+        if idx < 0 or idx >= len(self._session_ids):
             return None
         return self._session_ids[idx]
+
+    def _add_separator_row(self, table: DataTable, idx: int) -> None:
+        widths = [2, 4, 15, 14, 6, 6, 9, 40]
+        cells = [Text("─" * w, style="dim") for w in widths]
+        table.add_row(*cells, key=f"__sep_{idx}__")
+        self._session_ids.append(None)
+
+    def _next_real_row(self, start: int, step: int) -> int | None:
+        idx = start
+        while 0 <= idx < len(self._session_ids):
+            if self._session_ids[idx] is not None:
+                return idx
+            idx += step
+        return None
 
     def _get_current_session(self):
         sid = self._get_current_session_id()
