@@ -204,21 +204,29 @@ class LogPanel(Vertical, can_focus=False):
             event.stop()
             return
         table = self.query_one(DataTable)
-        if event.key == "j":
-            table.action_cursor_down()
+        if event.key in ("j", "down"):
+            target = self._next_real_row(table.cursor_row + 1, +1)
+            if target is not None:
+                table.move_cursor(row=target)
             self._update_detail_bar()
             event.stop()
-        elif event.key == "k":
-            table.action_cursor_up()
+        elif event.key in ("k", "up"):
+            target = self._next_real_row(table.cursor_row - 1, -1)
+            if target is not None:
+                table.move_cursor(row=target)
             self._update_detail_bar()
             event.stop()
         elif event.key == "g":
-            table.move_cursor(row=0)
+            target = self._next_real_row(0, +1)
+            if target is not None:
+                table.move_cursor(row=target)
             self._update_detail_bar()
             event.stop()
         elif event.key == "G":
             if self._session_ids:
-                table.move_cursor(row=len(self._session_ids) - 1)
+                target = self._next_real_row(len(self._session_ids) - 1, -1)
+                if target is not None:
+                    table.move_cursor(row=target)
             self._update_detail_bar()
             event.stop()
         elif event.key == "slash":
@@ -276,8 +284,10 @@ class LogPanel(Vertical, can_focus=False):
         else:
             self._selected_ids.add(sid)
             table.update_cell(str(sid), "mark", Text("●", style="green"), update_width=False)
-        # Move cursor down after selecting
-        table.action_cursor_down()
+        # Move cursor down after selecting (skip separators)
+        target = self._next_real_row(table.cursor_row + 1, +1)
+        if target is not None:
+            table.move_cursor(row=target)
 
     def action_clear_selection(self) -> None:
         if self._filter_active:
