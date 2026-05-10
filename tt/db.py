@@ -56,8 +56,75 @@ def init_db() -> None:
             conn.commit()
         except sqlite3.OperationalError:
             pass
+        # Migration: split any existing sessions that cross local midnight
+        _migrate_split_overnight_sessions(conn)
     finally:
         conn.close()
+
+
+def _migrate_split_overnight_sessions(conn: sqlite3.Connection) -> None:
+    """Split historical rows that cross a local-midnight boundary into per-day rows."""
+    from tt.time_utils import split_at_midnights
+
+    rows = conn.execute(
+        "SELECT id, project, start_ts, end_ts, note, paused FROM sessions"
+    ).fetchall()
+    to_split: list[sqlite3.Row] = []
+    for row in rows:
+        start_local = datetime.fromisoformat(row["start_ts"]).astimezone()
+        end_local = datetime.fromisoformat(row["end_ts"]).astimezone()
+        if start_local.date() != end_local.date():
+            to_split.append(row)
+    if not to_split:
+        return
+
+    for row in to_split:
+        start_dt = datetime.fromisoformat(row["start_ts"])
+        end_dt = datetime.fromisoformat(row["end_ts"])
+        pairs = split_at_midnights(start_dt, end_dt)
+        if len(pairs) < 2:
+            continue
+        conn.execute("DELETE FROM sessions WHERE id = ?", (row["id"],))
+        paused = row["paused"] if "paused" in row.keys() else 0
+        for i, (s, e) in enumerate(pairs):
+            piece_paused = paused if (paused and i == len(pairs) - 1) else 0
+            duration = (e - s).total_seconds()
+            conn.execute(
+                "INSERT INTO sessions (project, start_ts, end_ts, duration_sec, note, paused)"
+                " VALUES (?, ?, ?, ?, ?, ?)",
+                (row["project"], s.isoformat(), e.isoformat(), duration, row["note"], piece_paused),
+            )
+    conn.commit()
+
+
+def _insert_split_sessions(
+    conn: sqlite3.Connection,
+    project: str,
+    start_dt: datetime,
+    end_dt: datetime,
+    note: str | None,
+    paused_last: bool = False,
+) -> int:
+    """Insert one or more rows for [start, end), splitting at each local midnight.
+    Notes are copied to each piece. If paused_last is True, only the final piece
+    has paused=1. Returns the rowid of the first (earliest) inserted row."""
+    from tt.time_utils import split_at_midnights
+
+    pairs = split_at_midnights(start_dt, end_dt)
+    first_id: int | None = None
+    last_idx = len(pairs) - 1
+    for i, (s, e) in enumerate(pairs):
+        piece_paused = 1 if (paused_last and i == last_idx) else 0
+        duration = (e - s).total_seconds()
+        cursor = conn.execute(
+            "INSERT INTO sessions (project, start_ts, end_ts, duration_sec, note, paused)"
+            " VALUES (?, ?, ?, ?, ?, ?)",
+            (project, s.isoformat(), e.isoformat(), duration, note, piece_paused),
+        )
+        if first_id is None:
+            first_id = cursor.lastrowid
+    assert first_id is not None
+    return first_id
 
 
 def _migrate_active_multi_session(conn: sqlite3.Connection) -> None:
@@ -167,10 +234,7 @@ def stop_session(session_id: int | None = None) -> tuple[str, datetime, datetime
             conn.execute("DELETE FROM active WHERE id = ?", (row_id,))
             return project, start_dt, end_dt, duration, False
 
-        conn.execute(
-            "INSERT INTO sessions (project, start_ts, end_ts, duration_sec, note) VALUES (?, ?, ?, ?, ?)",
-            (project, start_ts, end_dt.isoformat(), duration, note),
-        )
+        _insert_split_sessions(conn, project, start_dt, end_dt, note)
         conn.execute("DELETE FROM active WHERE id = ?", (row_id,))
 
     return project, start_dt, end_dt, duration, True
@@ -208,11 +272,7 @@ def pause_session(active_id: int) -> tuple[str, datetime, datetime, float, bool]
             conn.commit()
             return project, start_dt, end_dt, duration, False
 
-        conn.execute(
-            "INSERT INTO sessions (project, start_ts, end_ts, duration_sec, note, paused)"
-            " VALUES (?, ?, ?, ?, ?, 1)",
-            (project, start_ts, end_dt.isoformat(), duration, note),
-        )
+        _insert_split_sessions(conn, project, start_dt, end_dt, note, paused_last=True)
         conn.execute("DELETE FROM active WHERE id = ?", (active_id,))
         conn.commit()
         return project, start_dt, end_dt, duration, True
@@ -270,13 +330,8 @@ def get_sessions(days: int, project: str | None = None) -> list[sqlite3.Row]:
 
 
 def add_session(project: str, start_dt: datetime, end_dt: datetime, note: str | None = None) -> int:
-    duration = (end_dt - start_dt).total_seconds()
     with get_conn() as conn:
-        cursor = conn.execute(
-            "INSERT INTO sessions (project, start_ts, end_ts, duration_sec, note) VALUES (?, ?, ?, ?, ?)",
-            (project, start_dt.isoformat(), end_dt.isoformat(), duration, note),
-        )
-        return cursor.lastrowid
+        return _insert_split_sessions(conn, project, start_dt, end_dt, note)
 
 
 def get_session_by_id(session_id: int) -> sqlite3.Row | None:
@@ -295,36 +350,72 @@ def get_session_by_row(row_num: int) -> sqlite3.Row | None:
 
 
 def update_session(session_id: int, start_dt: datetime, end_dt: datetime, note: str | None = None) -> None:
-    """Update session times. If note is None, the note column is not touched."""
+    """Update session times. If note is None, the note column is not touched.
+    Auto-splits into multiple rows if the new range crosses local midnight."""
+    from tt.time_utils import split_at_midnights
+
+    pairs = split_at_midnights(start_dt, end_dt)
     duration = (end_dt - start_dt).total_seconds()
     with get_conn() as conn:
-        if note is not None:
-            conn.execute(
-                "UPDATE sessions SET start_ts = ?, end_ts = ?, duration_sec = ?, note = ? WHERE id = ?",
-                (start_dt.isoformat(), end_dt.isoformat(), duration, note, session_id),
-            )
-        else:
-            conn.execute(
-                "UPDATE sessions SET start_ts = ?, end_ts = ?, duration_sec = ? WHERE id = ?",
-                (start_dt.isoformat(), end_dt.isoformat(), duration, session_id),
-            )
+        if len(pairs) == 1:
+            if note is not None:
+                conn.execute(
+                    "UPDATE sessions SET start_ts = ?, end_ts = ?, duration_sec = ?, note = ? WHERE id = ?",
+                    (start_dt.isoformat(), end_dt.isoformat(), duration, note, session_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE sessions SET start_ts = ?, end_ts = ?, duration_sec = ? WHERE id = ?",
+                    (start_dt.isoformat(), end_dt.isoformat(), duration, session_id),
+                )
+            return
+
+        existing = conn.execute(
+            "SELECT project, note, paused FROM sessions WHERE id = ?", (session_id,)
+        ).fetchone()
+        if existing is None:
+            return
+        effective_note = note if note is not None else existing["note"]
+        paused_last = bool(existing["paused"])
+        conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+        _insert_split_sessions(
+            conn, existing["project"], start_dt, end_dt, effective_note, paused_last=paused_last
+        )
 
 
 def update_session_full(session_id: int, start_dt: datetime, end_dt: datetime, note: str | None, project: str | None = None) -> None:
     """Update all fields including note (None clears it). For TUI use.
-    If project is provided, also updates the project name."""
+    If project is provided, also updates the project name.
+    Auto-splits into multiple rows if the new range crosses local midnight."""
+    from tt.time_utils import split_at_midnights
+
+    pairs = split_at_midnights(start_dt, end_dt)
     duration = (end_dt - start_dt).total_seconds()
     with get_conn() as conn:
-        if project is not None:
-            conn.execute(
-                "UPDATE sessions SET project = ?, start_ts = ?, end_ts = ?, duration_sec = ?, note = ? WHERE id = ?",
-                (project, start_dt.isoformat(), end_dt.isoformat(), duration, note, session_id),
-            )
-        else:
-            conn.execute(
-                "UPDATE sessions SET start_ts = ?, end_ts = ?, duration_sec = ?, note = ? WHERE id = ?",
-                (start_dt.isoformat(), end_dt.isoformat(), duration, note, session_id),
-            )
+        if len(pairs) == 1:
+            if project is not None:
+                conn.execute(
+                    "UPDATE sessions SET project = ?, start_ts = ?, end_ts = ?, duration_sec = ?, note = ? WHERE id = ?",
+                    (project, start_dt.isoformat(), end_dt.isoformat(), duration, note, session_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE sessions SET start_ts = ?, end_ts = ?, duration_sec = ?, note = ? WHERE id = ?",
+                    (start_dt.isoformat(), end_dt.isoformat(), duration, note, session_id),
+                )
+            return
+
+        existing = conn.execute(
+            "SELECT project, paused FROM sessions WHERE id = ?", (session_id,)
+        ).fetchone()
+        if existing is None:
+            return
+        effective_project = project if project is not None else existing["project"]
+        paused_last = bool(existing["paused"])
+        conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,))
+        _insert_split_sessions(
+            conn, effective_project, start_dt, end_dt, note, paused_last=paused_last
+        )
 
 
 def delete_session(session_id: int) -> bool:
@@ -416,7 +507,7 @@ def resume_session(session_id: int) -> sqlite3.Row | None:
     return get_session_by_id(session_id)
 
 
-def merge_sessions(id1: int, id2: int, sum_durations: bool = False) -> sqlite3.Row:
+def merge_sessions(id1: int, id2: int, sum_durations: bool = False) -> dict:
     r1 = get_session_by_id(id1)
     r2 = get_session_by_id(id2)
     start = min(r1["start_ts"], r2["start_ts"])
@@ -429,15 +520,19 @@ def merge_sessions(id1: int, id2: int, sum_durations: bool = False) -> sqlite3.R
         end_dt = start_dt + timedelta(seconds=duration)
         end = end_dt.isoformat()
     else:
-        duration = (datetime.fromisoformat(end) - datetime.fromisoformat(start)).total_seconds()
+        start_dt = datetime.fromisoformat(start)
+        end_dt = datetime.fromisoformat(end)
+        duration = (end_dt - start_dt).total_seconds()
     with get_conn() as conn:
-        cursor = conn.execute(
-            "INSERT INTO sessions (project, start_ts, end_ts, duration_sec, note) VALUES (?, ?, ?, ?, ?)",
-            (project, start, end, duration, note),
-        )
-        new_id = cursor.lastrowid
         conn.execute("DELETE FROM sessions WHERE id IN (?, ?)", (id1, id2))
-    return get_session_by_id(new_id)
+        _insert_split_sessions(conn, project, start_dt, end_dt, note)
+    return {
+        "project": project,
+        "start_ts": start,
+        "end_ts": end,
+        "duration_sec": duration,
+        "note": note,
+    }
 
 
 def activate_session(session_id: int) -> tuple[str, datetime, int] | None:

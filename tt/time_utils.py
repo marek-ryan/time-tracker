@@ -1,6 +1,39 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta
+from datetime import date, datetime, timedelta, timezone
+
+
+def split_at_midnights(
+    start_dt: datetime, end_dt: datetime
+) -> list[tuple[datetime, datetime]]:
+    """Split a [start, end) UTC range at each local midnight.
+
+    Returns UTC datetime pairs. Same-day ranges return a single pair unchanged.
+    Pairs that would have zero duration are dropped.
+    """
+    start_local = start_dt.astimezone()
+    end_local = end_dt.astimezone()
+
+    if start_local.date() == end_local.date():
+        return [(start_dt, end_dt)]
+
+    pairs: list[tuple[datetime, datetime]] = []
+    cur_local = start_local
+    while cur_local.date() < end_local.date():
+        next_midnight = datetime.combine(
+            cur_local.date() + timedelta(days=1),
+            datetime.min.time(),
+            tzinfo=cur_local.tzinfo,
+        )
+        pairs.append(
+            (cur_local.astimezone(timezone.utc), next_midnight.astimezone(timezone.utc))
+        )
+        cur_local = next_midnight
+
+    if cur_local < end_local:
+        pairs.append((cur_local.astimezone(timezone.utc), end_dt))
+
+    return pairs
 
 
 def split_session_by_day(
