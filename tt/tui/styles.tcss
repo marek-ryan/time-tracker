@@ -1,7 +1,7 @@
 /* ── Layout ───────────────────────────────────────────────────────────────── */
 
 Screen {
-    background: #1c1c1c;
+    background: ansi_default;
     layout: vertical;
 }
 
