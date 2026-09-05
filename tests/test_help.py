@@ -81,6 +81,14 @@ def test_help_documents_the_keys_handled_outside_bindings():
         assert key.lower() in documented
 
 
+def test_help_documents_the_keys_textual_binds_for_free():
+    # Reachable but never declared by this app: they work anyway, so
+    # leaving them off the sheet hides them.
+    documented = documented_keys()
+    for key in ("tab", "shift+tab", "ctrl+p", "ctrl+q"):
+        assert key in documented
+
+
 def test_a_single_character_search_looks_up_a_key():
     out = render("g")
     assert "jump to the newest row" in out

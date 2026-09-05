@@ -26,10 +26,14 @@ SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
     ("GLOBAL", [
         ("1 2 3 4", "jump to Timers / Projects / Report / Log"),
         ("h / l", "previous / next panel"),
+        ("Tab", "next panel"),
+        ("Shift+Tab", "previous panel"),
         ("s", "start a new session"),
         ("a", "add a session that already happened"),
         ("?", "this cheat sheet"),
+        ("Ctrl+P", "command palette, any action by name"),
         ("q", "quit, after confirming"),
+        ("Ctrl+Q", "quit at once, without confirming"),
     ]),
     ("TIMERS PANEL  (1)", [
         ("", "What is running right now, counting up."),

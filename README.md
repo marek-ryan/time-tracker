@@ -103,8 +103,9 @@ Left column is fixed at 36 columns. Right column (Log) takes the remaining width
 
 ## TUI Keybindings
 
-`?` opens a searchable cheat sheet in the app. Type in it to filter:
-one character looks up a key, more than one searches the descriptions.
+`?` opens a searchable cheat sheet in the app, laid out as cards across
+the full screen. Type in it to filter: one character is a case-sensitive
+key lookup, more than one searches the descriptions and section names.
 
 ### Global (always active)
 
@@ -112,10 +113,13 @@ one character looks up a key, more than one searches the descriptions.
 |-----|--------|
 | `1` `2` `3` `4` | Focus Timers / Projects / Report / Log |
 | `h` / `l` | Previous / next panel |
+| `Tab` / `Shift+Tab` | Next / previous panel |
 | `s` | Start new session |
 | `a` | Add a past session |
 | `?` | Cheat sheet |
+| `Ctrl+P` | Command palette |
 | `q` | Quit (asks first) |
+| `Ctrl+Q` | Quit at once, no confirmation |
 
 ### Timers panel (focus with `1`)
 
