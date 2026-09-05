@@ -1,78 +1,185 @@
+"""
+The cheat sheet, with a search line.
+
+Structured data rather than a block of prose: it can be filtered, and a
+test can assert that every binding the app declares actually appears
+here. A key that exists but is undocumented is a key nobody finds.
+"""
+
 from __future__ import annotations
 
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Vertical
+from textual.containers import Vertical, VerticalScroll
 from textual.screen import ModalScreen
-from textual.widgets import Static
+from textual.widgets import Input, Static
+
+# (section, [(keys, what it does)]). An empty key makes the line prose,
+# which is how a panel gets a sentence of explanation before its keys.
+SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
+    ("GLOBAL", [
+        ("1 2 3 4", "jump to Timers / Projects / Report / Log"),
+        ("h / l", "previous / next panel"),
+        ("s", "start a new session"),
+        ("a", "add a session that already happened"),
+        ("?", "this cheat sheet"),
+        ("q", "quit, after confirming"),
+    ]),
+    ("TIMERS PANEL  (1)", [
+        ("", "What is running right now, counting up."),
+        ("j / k", "select a timer"),
+        ("e", "edit project, start time or note"),
+        ("p", "pause; the elapsed time is kept"),
+        ("x", "stop the selected timer"),
+    ]),
+    ("PROJECTS PANEL  (2)", [
+        ("j / k", "move down / up"),
+        ("Enter / Space", "filter log and report by project"),
+        ("s", "start a session here"),
+        ("r", "rename the project"),
+        ("c", "change its colour"),
+        ("Esc", "clear the filter"),
+    ]),
+    ("REPORT PANEL  (3)", [
+        ("d / w / m", "day / week / month view"),
+        ("j / k", "older / newer period"),
+        ("t", "jump back to today"),
+        ("f", "fullscreen the report"),
+        ("↑ / ↓", "scroll up / down"),
+        ("h / l", "previous / next view, fullscreen only"),
+    ]),
+    ("LOG PANEL  (4)", [
+        ("j / k", "move down / up"),
+        ("g", "jump to the newest row"),
+        ("G", "jump to the oldest row"),
+        ("e", "edit the selected session"),
+        ("d", "delete the selected or marked rows"),
+        ("Space", "mark a row for multi-select"),
+        ("m", "merge the marked rows, 2 or more"),
+        ("r", "resume it; paused rows resume at once"),
+        ("y", "copy the note to the clipboard"),
+        ("f", "fullscreen the log"),
+        ("/", "filter by project or note"),
+        ("Esc", "clear the filter, then the marks"),
+    ]),
+    ("DIALOGS", [
+        ("", "Start, add, edit, merge and the confirmations"),
+        ("", "all take the same keys."),
+        ("Tab", "next field"),
+        ("Shift+Tab", "previous field"),
+        ("↑ / ↓", "pick a project from the list"),
+        ("j / k", "move in the colour list"),
+        ("Enter", "confirm or save"),
+        ("Ctrl+↑↓", "±15 min on a time, ±1 day on a date"),
+        ("Ctrl+Shift+↑↓", "±1 hour on a time field"),
+        ("t", "merge: switch span / sum"),
+        ("y / n", "answer a confirmation"),
+        ("Esc", "cancel"),
+    ]),
+]
 
 
-HELP_TEXT = """\
-[bold]Global[/bold]
-  [cyan]h / l[/cyan]        Previous / next panel
-  [cyan]1 2 3 4[/cyan]      Jump to panel
-  [cyan]s[/cyan]            Start new session
-  [cyan]a[/cyan]            Add past session
-  [cyan]?[/cyan]            Toggle help
-  [cyan]q[/cyan]            Quit (asks for confirmation)
+def tokens(keys: str) -> list[str]:
+    """
+    Split a key string into the individual keys it names.
 
-[bold]Timers panel  (1)[/bold]
-  [cyan]j / k[/cyan]        Select timer
-  [cyan]e[/cyan]            Edit timer (project, start time, note)
-  [cyan]p[/cyan]            Pause timer (saves elapsed time; resume with r in Log)
-  [cyan]x[/cyan]            Stop selected timer
+    Separators only count when spaced, so "j / k" is two keys while a
+    bare "/" is the log filter key and "Ctrl+↑↓" is one chord.
+    Splitting on the bare characters made the filter key document
+    itself out of existence.
 
-[bold]Projects panel  (2)[/bold]
-  [cyan]j / k[/cyan]        Navigate
-  [cyan]Enter / Space[/cyan] Filter log & report by project
-  [cyan]s[/cyan]            Start session for selected project
-  [cyan]r[/cyan]            Rename selected project
-  [cyan]c[/cyan]            Change project color
-  [cyan]Esc[/cyan]          Clear filter
+    Args:
+        keys: The key column of one cheat sheet entry.
 
-[bold]Report panel  (3)[/bold]
-  [cyan]d / w / m[/cyan]    Day / Week / Month view
-  [cyan]j / k[/cyan]        Older / newer period
-  [cyan]↑ / ↓[/cyan]        Scroll content
-  [cyan]f[/cyan]            Toggle fullscreen expand
-  [cyan]h / l[/cyan]        Prev / next view  (expanded mode only)
-  [cyan]t[/cyan]            Jump to today
+    Returns:
+        Every key named in that column.
+    """
+    for separator in (" / ", " + ", " · "):
+        keys = keys.replace(separator, " ")
+    return [t for t in keys.split() if t]
 
-[bold]Log panel  (4)[/bold]
-  [cyan]j / k[/cyan]        Navigate
-  [cyan]g[/cyan]            Top        [cyan]G[/cyan]  Bottom
-  [cyan]e[/cyan]            Edit selected session (incl. project name)
-  [cyan]d[/cyan]            Delete selected / marked
-  [cyan]Space[/cyan]        Toggle multi-select mark
-  [cyan]m[/cyan]            Merge marked sessions (2+)
-  [cyan]r[/cyan]            Resume selected session (⏸ paused: resumes instantly)
-  [cyan]y[/cyan]            Copy note to clipboard
-  [cyan]/[/cyan]            Filter by project / note
-  [cyan]Esc[/cyan]          Clear selection / filter
 
-[bold]Modals[/bold]
-  [cyan]Tab[/cyan]          Next field
-  [cyan]Enter[/cyan]        Confirm / save
-  [cyan]y / n[/cyan]        Yes / No in confirmation dialogs
-  [cyan]Ctrl+↑/↓[/cyan]    ±15 min (time) or ±1 day (date)
-  [cyan]Ctrl+Shift+↑/↓[/cyan] ±1 hour (time fields)
-  [cyan]Esc[/cyan]          Cancel"""
+def matches(query: str, keys: str, description: str) -> bool:
+    """
+    Whether an entry survives the filter.
+
+    A single character is a key lookup, so typing `g` finds jump-to-top
+    rather than every line containing the letter g. Anything longer is
+    a plain substring search across both the key and what it does.
+
+    Args:
+        query: What the user has typed so far.
+        keys: The key column of the entry.
+        description: What the entry says the key does.
+
+    Returns:
+        True if the entry should stay on screen.
+    """
+    query = query.strip().lower()
+    if not query:
+        return True
+    if len(query) == 1:
+        return any(t.lower() == query for t in tokens(keys))
+    return query in keys.lower() or query in description.lower()
+
+
+def render(query: str = "") -> str:
+    """
+    The cheat sheet, filtered to what matches.
+
+    Args:
+        query: What the user has typed; empty shows everything.
+
+    Returns:
+        Rich markup ready for a Static.
+    """
+    blocks = []
+    for title, entries in SECTIONS:
+        kept = [
+            (keys, text) for keys, text in entries
+            if not keys or matches(query, keys, text)
+        ]
+        # A section of nothing but prose has no keys to match, so it
+        # only belongs in an unfiltered view.
+        if query.strip() and not any(keys for keys, _ in kept):
+            continue
+        # Aligned per section, not globally: the long chord names would
+        # otherwise indent every keybinding halfway across the dialog.
+        width = max((len(keys) for keys, _ in kept if keys), default=0)
+        lines = [f"[bold]{title}[/bold]"]
+        for keys, text in kept:
+            if keys:
+                lines.append(f"  [cyan]{keys:<{width}}[/cyan]  {text}")
+            else:
+                lines.append(f"  [dim]{text}[/dim]")
+        blocks.append("\n".join(lines))
+    if not blocks:
+        return f"[dim]nothing matches {query!r}[/dim]"
+    return "\n\n".join(blocks)
 
 
 class HelpModal(ModalScreen):
     BINDINGS = [
         Binding("escape", "dismiss_modal", "Close", show=True),
-        Binding("question_mark", "dismiss_modal", "Close", show=False),
     ]
 
     def compose(self) -> ComposeResult:
         with Vertical(id="help-dialog"):
             yield Static("[bold]Keybindings[/bold]", id="modal-title")
-            yield Static(HELP_TEXT, id="help-content")
-            yield Static("[dim]? / Esc — close[/dim]", id="modal-hint")
+            yield Input(placeholder="search keys or actions", id="help-search")
+            with VerticalScroll(id="help-body"):
+                yield Static(render(), id="help-content")
+            yield Static(
+                "[dim]type to filter  ·  Esc to close[/dim]", id="modal-hint"
+            )
 
     def on_mount(self) -> None:
-        self.focus()
+        self.query_one("#help-search", Input).focus()
+
+    def on_input_changed(self, event: Input.Changed) -> None:
+        self.query_one("#help-content", Static).update(render(event.value))
+        body = self.query_one("#help-body", VerticalScroll)
+        body.scroll_home(animate=False)
 
     def action_dismiss_modal(self) -> None:
         self.dismiss()

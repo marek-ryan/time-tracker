@@ -162,7 +162,8 @@ ModalScreen {
 }
 
 #help-dialog {
-    width: 60;
+    width: 68;
+    height: 90%;
 }
 
 #modal-title {
@@ -233,7 +234,10 @@ ListView > ListItem.--highlight {
     color: $text-muted;
 }
 
-#help-content {
+/* Fixed height so live filtering does not resize the dialog under
+   the cursor as the list narrows. */
+#help-body {
+    height: 1fr;
     margin: 1 0;
 }
 
