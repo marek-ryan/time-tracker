@@ -1,11 +1,24 @@
 import asyncio
 
-from textual.widgets import Input, Static
+from textual.widgets import Input
 
 from tt.tui.app import TimeTrackerApp
 from tt.tui.modals.color_picker import ColorPickerModal
 from tt.tui.modals.delete import DeleteConfirmModal
-from tt.tui.modals.help import SECTIONS, HelpModal, matches, render, tokens
+from tt.tui.modals.help import (
+    KEY_STYLE,
+    SECTIONS,
+    Card,
+    HelpModal,
+    binding_count,
+    card,
+    columns_for,
+    distribute,
+    filtered,
+    matches,
+    render,
+    tokens,
+)
 from tt.tui.modals.merge import MergeModal
 from tt.tui.modals.quit_confirm import QuitConfirmModal
 from tt.tui.modals.resume_confirm import ResumeConfirmModal
@@ -76,11 +89,35 @@ def test_a_single_character_search_looks_up_a_key():
     assert "change its colour" not in out
 
 
+def test_a_single_character_search_tells_upper_from_lower():
+    # g goes to the newest row and G to the oldest. A case-blind lookup
+    # returned both whichever one you pressed.
+    assert "jump to the newest row" in render("g")
+    assert "jump to the oldest row" not in render("g")
+    assert "jump to the oldest row" in render("G")
+    assert "jump to the newest row" not in render("G")
+
+
 def test_a_longer_search_matches_words_too():
     out = render("merge")
     assert "merge the marked rows" in out
     assert "switch span / sum" in out
     assert "jump to the newest row" not in out
+
+
+def test_a_longer_search_ignores_case():
+    assert render("MERGE") == render("merge")
+
+
+def test_prose_is_searchable_too():
+    assert "counting up" in render("counting")
+    assert "jump a screen" in render("PgUp")
+
+
+def test_searching_a_section_name_keeps_the_whole_section():
+    found = dict(filtered("dialogs"))
+    section = next(v for k, v in found.items() if k.startswith("DIALOGS"))
+    assert section == dict(SECTIONS)["DIALOGS"]
 
 
 def test_an_unfiltered_sheet_keeps_the_prose():
@@ -91,6 +128,13 @@ def test_an_unfiltered_sheet_keeps_the_prose():
 
 def test_a_search_with_no_hits_says_so():
     assert "nothing matches" in render("kerfuffle")
+    assert "looked up as a key" not in render("kerfuffle")
+
+
+def test_a_single_character_miss_explains_itself():
+    out = render("z")
+    assert 'nothing matches "z"' in out
+    assert "a single character is looked up as a key" in out
 
 
 def test_sections_with_no_match_disappear():
@@ -107,6 +151,7 @@ def test_prose_alone_does_not_keep_a_section_alive(monkeypatch):
     )
     assert "just an explanation" in render()
     assert "nothing matches" in render("j")
+    assert "just an explanation" in render("explanation")
 
 
 def test_a_bare_slash_stays_its_own_key():
@@ -116,35 +161,120 @@ def test_a_bare_slash_stays_its_own_key():
     assert "filter by project or note" in render("/")
 
 
-def test_key_columns_align_per_section():
-    # The widest chord lives in DIALOGS; it must not indent GLOBAL.
-    line = next(
-        ln for ln in render().splitlines() if "this cheat sheet" in ln
-    )
-    assert line.startswith("  [cyan]?      [/cyan]  ")
+def test_key_chips_pad_to_the_widest_key_in_the_card():
+    timers = [
+        ln for ln in card(dict(SECTIONS)["TIMERS PANEL  (1)"], 60).splitlines()
+        if "[/]" in ln
+    ]
+    assert len({ln.index("[/]") for ln in timers}) == 1
+    assert timers[0].startswith(f"[{KEY_STYLE}] j / k [/]  ")
+    # Per card, not across the sheet: the long chords elsewhere must
+    # not indent this one halfway across its column.
+    globals_ = [
+        ln for ln in card(dict(SECTIONS)["GLOBAL"], 60).splitlines()
+        if "[/]" in ln
+    ]
+    assert globals_[0].index("[/]") > timers[0].index("[/]")
+
+
+def test_a_long_description_hangs_under_its_own_key():
+    body = card([("Ctrl+S", "a description far too long for one line")], 28)
+    indent = " " * (len("Ctrl+S") + 4)
+    first, *rest = body.splitlines()
+    assert first.endswith("a description far")
+    assert rest == [indent + "too long for one", indent + "line"]
+
+
+def test_the_sheet_deals_into_balanced_columns():
+    assert columns_for(200) == 4
+    assert columns_for(138) == 3
+    assert columns_for(100) == 2
+    assert columns_for(40) == 1
+    columns = distribute(SECTIONS, 4)
+    assert sum(len(c) for c in columns) == len(SECTIONS)
+    # Dealing to the shortest column bounds the spread by the tallest
+    # single card, which is what keeps the bottom of a column on screen.
+    heights = [sum(len(e) + 3 for _, e in c) for c in columns]
+    tallest = max(len(e) + 3 for _, e in SECTIONS)
+    assert max(heights) - min(heights) <= tallest
+
+
+def test_the_first_column_starts_with_the_first_section():
+    for count in (1, 2, 3, 4):
+        columns = distribute(SECTIONS, count)
+        assert columns[0][0][0] == SECTIONS[0][0]
+
+
+def test_filtering_leaves_the_cards_the_width_they_were():
+    # One match should not stretch across the screen, so the empty
+    # columns stay in the layout holding their share of it.
+    columns = distribute(filtered("merge"), 4)
+    assert len(columns) == 4
+    assert sum(len(c) for c in columns) == 2
+
+
+def test_the_count_follows_the_filter():
+    total = binding_count()
+    assert total == sum(1 for _, e in SECTIONS for k, _ in e if k)
+    assert binding_count("merge") == 2
+    assert binding_count("g") == 1
+    assert binding_count("kerfuffle") == 0
+    assert total > binding_count("merge")
+
+
+def test_the_cheat_sheet_lays_out_as_cards():
+    async def drive() -> None:
+        app = TimeTrackerApp()
+        async with app.run_test(size=(200, 48)) as pilot:
+            await pilot.pause()
+            await pilot.press("question_mark")
+            await pilot.pause()
+            screen = app.screen
+            assert len(screen.query(".help-col")) == 4
+            cards = screen.query(Card)
+            assert len(cards) == len(SECTIONS)
+            assert {c.border_title for c in cards} == {t for t, _ in SECTIONS}
+            # Nothing is hidden behind a scrollbar at this size.
+            for column in screen.query(".help-col"):
+                assert column.virtual_size.height <= column.size.height
+
+            screen.query_one("#help-search", Input).value = "kerfuffle"
+            await pilot.pause()
+            assert not screen.query(Card)
+            assert screen.query("#help-empty")
+
+    asyncio.run(drive())
 
 
 def test_the_cheat_sheet_opens_filters_and_closes():
     async def drive() -> None:
         app = TimeTrackerApp()
-        async with app.run_test() as pilot:
+        async with app.run_test(size=(200, 48)) as pilot:
             await pilot.pause()
             await pilot.press("question_mark")
             await pilot.pause()
             assert isinstance(app.screen, HelpModal)
-            content = app.screen.query_one("#help-content", Static)
-            assert "LOG PANEL" in str(content.content)
+
+            def shown() -> str:
+                return " ".join(
+                    str(c.content) for c in app.screen.query(Card)
+                )
+
+            assert "jump to the newest row" in shown()
 
             await pilot.press("p")
             await pilot.pause()
             assert app.screen.query_one("#help-search", Input).value == "p"
-            filtered = str(content.content)
-            assert "pause; the elapsed time is kept" in filtered
-            assert "LOG PANEL" not in filtered
+            assert "pause; the elapsed time is kept" in shown()
+            assert "jump to the newest row" not in shown()
 
             await pilot.press("a", "u", "s", "e")
             await pilot.pause()
-            assert "pause; the elapsed time is kept" in str(content.content)
+            assert "pause; the elapsed time is kept" in shown()
+            # "paused rows resume" carries the word too.
+            assert "2 of" in str(
+                app.screen.query_one("#help-count").content
+            )
 
             # The search box owns every printable key while it has
             # focus, so ? does not stack a second sheet and q does not

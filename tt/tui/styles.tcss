@@ -147,7 +147,6 @@ ModalScreen {
 #edit-dialog,
 #delete-dialog,
 #merge-dialog,
-#help-dialog,
 #add-dialog,
 #rename-dialog,
 #resume-dialog,
@@ -159,11 +158,6 @@ ModalScreen {
     background: #252525;
     border: round #e78a4e;
     padding: 1 2;
-}
-
-#help-dialog {
-    width: 68;
-    height: 90%;
 }
 
 #modal-title {
@@ -234,13 +228,6 @@ ListView > ListItem.--highlight {
     color: $text-muted;
 }
 
-/* Fixed height so live filtering does not resize the dialog under
-   the cursor as the list narrows. */
-#help-body {
-    height: 1fr;
-    margin: 1 0;
-}
-
 #mode-label {
     margin: 1 0;
     color: $text;
@@ -249,4 +236,85 @@ ListView > ListItem.--highlight {
 #color-list {
     height: auto;
     padding: 0;
+}
+
+/* ── Cheat sheet ──────────────────────────────────────────────────────────── */
+
+/* Full screen rather than a dialog: the whole sheet at once is the
+   point, and a boxed dialog would put it back behind a scrollbar. */
+HelpModal {
+    align: left top;
+    background: ansi_default;
+}
+
+#help-dialog {
+    width: 100%;
+    height: 100%;
+    padding: 0 1;
+    background: ansi_default;
+}
+
+#help-head {
+    height: 1;
+}
+
+#help-title {
+    width: 1fr;
+    color: #e78a4e;
+    text-style: bold;
+}
+
+#help-close {
+    width: auto;
+    color: #666666;
+}
+
+#help-searchrow {
+    height: 1;
+    margin-bottom: 1;
+}
+
+#help-count {
+    width: auto;
+    color: #666666;
+}
+
+#help-search {
+    width: 1fr;
+    border: none;
+    height: 1;
+    padding: 0;
+    background: ansi_default;
+}
+
+#help-search:focus {
+    border: none;
+    background: #e78a4e 15%;
+}
+
+#help-grid {
+    height: 1fr;
+}
+
+/* Each column scrolls on its own, so a terminal too short for the
+   tallest card still reaches the rest of that column. */
+.help-col {
+    width: 1fr;
+    height: 1fr;
+    overflow-y: auto;
+    padding-right: 1;
+}
+
+Card {
+    height: auto;
+    border: round #444444;
+    border-title-align: left;
+    border-title-color: #e78a4e;
+    border-title-style: bold;
+    padding: 0 1;
+    margin-bottom: 1;
+}
+
+#help-empty {
+    padding: 1 2;
 }
