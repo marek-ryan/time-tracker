@@ -159,3 +159,12 @@ def test_the_cheat_sheet_opens_filters_and_closes():
             assert not isinstance(app.screen, HelpModal)
 
     asyncio.run(drive())
+
+
+def test_a_bracket_in_the_query_does_not_break_the_markup():
+    # The query is user input interpolated into a markup string. Typing
+    # "a[/b]" used to raise MarkupError and take the whole app down.
+    from textual.content import Content
+
+    for query in ("a[/b]", "[/]", "[bold]x", "["):
+        Content.from_markup(render(query))

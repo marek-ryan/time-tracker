@@ -157,7 +157,11 @@ def render(query: str = "") -> str:
                 lines.append(f"  [dim]{text}[/dim]")
         blocks.append("\n".join(lines))
     if not blocks:
-        return f"[dim]nothing matches {query!r}[/dim]"
+        # The query is user input going into a markup string, so a
+        # stray bracket must not be read as a tag. Typing "a[/b]" raised
+        # MarkupError and took the whole app down.
+        safe = query.strip().replace("[", "\\[")
+        return f'[dim]nothing matches "{safe}"[/dim]'
     return "\n\n".join(blocks)
 
 
