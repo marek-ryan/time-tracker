@@ -315,6 +315,11 @@ Card {
     margin-bottom: 1;
 }
 
+/* The trailing margin is the row that costs a column its scrollbar. */
+.help-col > Card:last-of-type {
+    margin-bottom: 0;
+}
+
 #help-empty {
     padding: 1 2;
 }

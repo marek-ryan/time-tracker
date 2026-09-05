@@ -183,6 +183,17 @@ def card(entries: list[tuple[str, str]], width: int = 76) -> str:
     return "\n".join(lines)
 
 
+def card_height(entries: list[tuple[str, str]], width: int) -> int:
+    """
+    How many rows a card takes at this width, border and margin in.
+
+    Counting entries instead undercounts badly in a narrow column,
+    where nearly every description wraps, and the deal comes out
+    lopsided just where the space is tightest.
+    """
+    return card(entries, width).count("\n") + 4
+
+
 def safe(query: str) -> str:
     """
     A query is user input going into markup.
@@ -227,8 +238,21 @@ def columns_for(width: int) -> int:
     return max(1, min(MAX_COLUMNS, width // CARD_WIDTH))
 
 
+def card_width(screen: int, count: int) -> int:
+    """
+    The text width inside a card, given the screen and column count.
+
+    Dialog padding, then the column's own padding, its border and its
+    padding again. Close enough to deal by; each card re-wraps itself
+    to its real width once the layout has run.
+    """
+    return max(8, (screen - 2) // max(1, count) - 5)
+
+
 def distribute(
-    sections: list[tuple[str, list[tuple[str, str]]]], count: int
+    sections: list[tuple[str, list[tuple[str, str]]]],
+    count: int,
+    width: int = 44,
 ) -> list[list[tuple[str, list[tuple[str, str]]]]]:
     """
     Deal the cards into columns, tallest first, each to the shortest
@@ -243,12 +267,12 @@ def distribute(
     columns: list[list] = [[] for _ in range(count)]
     heights = [0] * count
     ordered = sorted(
-        enumerate(sections), key=lambda s: -(len(s[1][1]) + 3)
+        enumerate(sections), key=lambda s: -card_height(s[1][1], width)
     )
     for index, (title, entries) in ordered:
         shortest = heights.index(min(heights))
         columns[shortest].append((index, title, entries))
-        heights[shortest] += len(entries) + 3  # border, title, margin
+        heights[shortest] += card_height(entries, width)
     # Columns come back in section order too, so GLOBAL stays top left
     # however the dealing worked out. Empty ones are kept: they hold
     # their width, so filtering down to one card leaves it the size it
@@ -339,7 +363,8 @@ class HelpModal(ModalScreen):
             grid.mount(Static(empty(query), id="help-empty"))
             return
         self._columns = columns_for(self.size.width)
-        for group in distribute(sections, self._columns):
+        width = card_width(self.size.width, self._columns)
+        for group in distribute(sections, self._columns, width):
             grid.mount(Vertical(
                 *(Card(title, entries) for title, entries in group),
                 classes="help-col",

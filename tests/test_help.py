@@ -12,6 +12,8 @@ from tt.tui.modals.help import (
     HelpModal,
     binding_count,
     card,
+    card_height,
+    card_width,
     columns_for,
     distribute,
     filtered,
@@ -193,17 +195,34 @@ def test_a_long_description_hangs_under_its_own_key():
     assert rest == [indent + "too long for one", indent + "line"]
 
 
+def test_a_card_is_measured_not_counted():
+    entries = dict(SECTIONS)["LOG PANEL  (4)"]
+    assert card_height(entries, 60) == card(entries, 60).count("\n") + 4
+    # A narrow column wraps nearly every description, so the card grows
+    # well past its entry count and the deal has to know it.
+    assert card_height(entries, 30) > card_height(entries, 60)
+    assert card_height(entries, 30) > len(entries) + 3
+
+
+def test_the_card_width_narrows_with_the_column_count():
+    assert card_width(200, 4) == 44
+    assert card_width(138, 3) == 40
+    assert card_width(100, 2) == 44
+    assert card_width(20, 4) == 8
+
+
 def test_the_sheet_deals_into_balanced_columns():
     assert columns_for(200) == 4
     assert columns_for(138) == 3
     assert columns_for(100) == 2
     assert columns_for(40) == 1
-    columns = distribute(SECTIONS, 4)
+    width = card_width(200, 4)
+    columns = distribute(SECTIONS, 4, width)
     assert sum(len(c) for c in columns) == len(SECTIONS)
     # Dealing to the shortest column bounds the spread by the tallest
     # single card, which is what keeps the bottom of a column on screen.
-    heights = [sum(len(e) + 3 for _, e in c) for c in columns]
-    tallest = max(len(e) + 3 for _, e in SECTIONS)
+    heights = [sum(card_height(e, width) for _, e in c) for c in columns]
+    tallest = max(card_height(e, width) for _, e in SECTIONS)
     assert max(heights) - min(heights) <= tallest
 
 
@@ -228,6 +247,22 @@ def test_the_count_follows_the_filter():
     assert binding_count("g") == 1
     assert binding_count("kerfuffle") == 0
     assert total > binding_count("merge")
+
+
+def test_the_columns_fit_the_screen_at_normal_sizes():
+    async def drive() -> None:
+        for width, height in ((200, 48), (160, 44), (138, 40)):
+            app = TimeTrackerApp()
+            async with app.run_test(size=(width, height)) as pilot:
+                await pilot.pause()
+                await pilot.press("question_mark")
+                await pilot.pause()
+                for column in app.screen.query(".help-col"):
+                    assert column.virtual_size.height <= column.size.height, (
+                        f"a column overflows at {width}x{height}"
+                    )
+
+    asyncio.run(drive())
 
 
 def test_the_cheat_sheet_lays_out_as_cards():
