@@ -47,6 +47,7 @@ SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("f", "fullscreen the report"),
         ("↑ / ↓", "scroll up / down"),
         ("h / l", "previous / next view, fullscreen only"),
+        ("", "PgUp / PgDn and Home / End scroll too."),
     ]),
     ("LOG PANEL  (4)", [
         ("j / k", "move down / up"),
@@ -61,6 +62,8 @@ SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("f", "fullscreen the log"),
         ("/", "filter by project or note"),
         ("Esc", "clear the filter, then the marks"),
+        ("", "Arrows work like j / k; PgUp / PgDn"),
+        ("", "jump a screen."),
     ]),
     ("DIALOGS", [
         ("", "Start, add, edit, merge and the confirmations"),
