@@ -81,14 +81,14 @@ Valid colors: `red`, `green`, `blue`, `yellow`, `magenta`, `cyan`, `white`, and 
 ## TUI Layout
 
 ```
-┌─[1] Timers──────────────┐┌─[2] Log────────────────────────────────────────┐
+┌─[1] Timers──────────────┐┌─[4] Log────────────────────────────────────────┐
 │ ▸ Blog     01:23:45      ││  #  Date        Project   Start  End   Duration │
 │   Thesis   00:15:30      ││▸ 1  2026-03-09  Blog      09:00 12:30  3h 30m   │
 │                          ││  2  2026-03-08  Thesis    14:00 18:00  4h 00m   │
-├─[3] Projects─────────────┤│  3  2026-03-07  Blog      10:00 11:30  1h 30m   │
+├─[2] Projects─────────────┤│  3  2026-03-07  Blog      10:00 11:30  1h 30m   │
 │▸ Blog          45h 30m   ││                                                  │
 │  Thesis        32h 15m   ││                                                  │
-├─[4] Report───────────────┤│                                                  │
+├─[3] Report───────────────┤│                                                  │
 │ This week    23h 45m     ││                                                  │
 │ ████████████████████████ ││                                                  │
 │ Last week    18h 20m     ││                                                  │
@@ -103,56 +103,68 @@ Left column is fixed at 36 columns. Right column (Log) takes the remaining width
 
 ## TUI Keybindings
 
+`?` opens a searchable cheat sheet in the app. Type in it to filter:
+one character looks up a key, more than one searches the descriptions.
+
 ### Global (always active)
 
 | Key | Action |
 |-----|--------|
-| `1` | Focus Timers panel |
-| `2` | Focus Log panel |
-| `3` | Focus Projects panel |
-| `4` | Focus Report panel |
-| `Tab` | Focus next panel |
+| `1` `2` `3` `4` | Focus Timers / Projects / Report / Log |
+| `h` / `l` | Previous / next panel |
 | `s` | Start new session |
-| `?` | Toggle help overlay |
-| `q` | Quit |
-
-### Log panel (focus with `2`)
-
-| Key | Action |
-|-----|--------|
-| `j` / `↓` | Move down |
-| `k` / `↑` | Move up |
-| `g` / `Home` | Jump to top (newest) |
-| `G` / `End` | Jump to bottom (oldest) |
-| `e` | Edit selected session |
-| `d` | Delete selected / all marked sessions |
-| `Space` | Toggle multi-select mark |
-| `m` | Merge marked sessions (requires 2+) |
-| `r` | Resume selected session (moves to active) |
-| `/` | Open filter input |
-| `Esc` | Clear selection / filter |
+| `a` | Add a past session |
+| `?` | Cheat sheet |
+| `q` | Quit (asks first) |
 
 ### Timers panel (focus with `1`)
 
 | Key | Action |
 |-----|--------|
 | `j` / `k` | Select timer |
+| `e` | Edit project, start time or note |
+| `p` | Pause (keeps elapsed time) |
 | `x` | Stop selected timer |
 
-### Projects panel (focus with `3`)
+### Projects panel (focus with `2`)
 
 | Key | Action |
 |-----|--------|
 | `j` / `k` | Navigate |
-| `Enter` / `l` | Filter log + report by this project (toggle) |
+| `Enter` / `Space` | Filter log + report by this project |
 | `s` | Start session for selected project |
+| `r` | Rename project |
+| `c` | Change project color |
 | `Esc` | Clear filter |
 
-### Report panel (focus with `4`)
+### Report panel (focus with `3`)
 
 | Key | Action |
 |-----|--------|
-| `j` / `k` | Scroll |
+| `d` / `w` / `m` | Day / week / month view |
+| `j` / `k` | Older / newer period |
+| `t` | Jump to today |
+| `f` | Fullscreen |
+| `↑` / `↓` | Scroll |
+| `h` / `l` | Previous / next view (fullscreen only) |
+
+### Log panel (focus with `4`)
+
+| Key | Action |
+|-----|--------|
+| `j` / `↓` | Move down |
+| `k` / `↑` | Move up |
+| `g` | Jump to top (newest) |
+| `G` | Jump to bottom (oldest) |
+| `e` | Edit selected session |
+| `d` | Delete selected / all marked sessions |
+| `Space` | Toggle multi-select mark |
+| `m` | Merge marked sessions (requires 2+) |
+| `r` | Resume selected session (moves to active) |
+| `y` | Copy note to clipboard |
+| `f` | Fullscreen |
+| `/` | Open filter input |
+| `Esc` | Clear filter, then selection |
 
 ### Modals
 
@@ -160,7 +172,11 @@ Left column is fixed at 36 columns. Right column (Log) takes the remaining width
 |-----|--------|
 | `Tab` | Next field |
 | `Shift+Tab` | Previous field |
+| `↑` / `↓` | Pick a project from the list |
 | `Enter` | Confirm / save |
+| `Ctrl+↑↓` | ±15 min on a time, ±1 day on a date |
+| `Ctrl+Shift+↑↓` | ±1 hour on a time field |
+| `y` / `n` | Answer a confirmation |
 | `Esc` | Cancel |
 
 **Start Session**: fuzzy project picker. Type to filter list, `↑↓` to navigate list, `Enter` to select, `Tab` to jump to note field.
@@ -196,7 +212,7 @@ tt/
         ├── edit.py         # edit session times/note
         ├── delete.py       # delete confirmation
         ├── merge.py        # merge two sessions (span vs sum)
-        └── help.py         # keybinding reference overlay
+        └── help.py         # searchable keybinding cheat sheet
 ```
 
 ### Data flow
