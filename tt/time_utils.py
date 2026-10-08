@@ -1,39 +1,79 @@
 from __future__ import annotations
 
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
+
+
+def local_datetime(day: date, clock: time) -> datetime:
+    """Aware local datetime for a wall-clock time on a given day.
+
+    Combining naive and then calling astimezone() picks the UTC offset in
+    force on that date, so DST days get the right one.
+    """
+    return datetime.combine(day, clock).astimezone()
+
+
+def local_midnight(day: date) -> datetime:
+    """Aware local datetime of the midnight that starts a day."""
+    return local_datetime(day, time.min)
+
+
+def local_time_exists(day: date, clock: time) -> bool:
+    """False for wall-clock times skipped when the clocks spring forward."""
+    naive = datetime.combine(day, clock)
+    return naive.astimezone().replace(tzinfo=None) == naive
+
+
+def local_time_ambiguous(day: date, clock: time) -> bool:
+    """True for wall-clock times that happen twice when the clocks fall back.
+
+    local_datetime() takes the first of the two, the summer one.
+    """
+    naive = datetime.combine(day, clock)
+    return local_time_exists(day, clock) and (
+        naive.astimezone().utcoffset() != naive.replace(fold=1).astimezone().utcoffset()
+    )
 
 
 def split_at_midnights(
     start_dt: datetime, end_dt: datetime
 ) -> list[tuple[datetime, datetime]]:
-    """Split a [start, end) UTC range at each local midnight.
+    """Split a [start, end) range at each local midnight.
 
-    Returns UTC datetime pairs. Same-day ranges return a single pair unchanged.
+    Returns UTC datetime pairs. Same-day ranges return a single pair.
     Pairs that would have zero duration are dropped.
     """
-    start_local = start_dt.astimezone()
-    end_local = end_dt.astimezone()
-
-    if start_local.date() == end_local.date():
-        return [(start_dt, end_dt)]
+    start = start_dt.astimezone(timezone.utc)
+    end = end_dt.astimezone(timezone.utc)
+    day = start.astimezone().date()
+    last_day = end.astimezone().date()
 
     pairs: list[tuple[datetime, datetime]] = []
-    cur_local = start_local
-    while cur_local.date() < end_local.date():
-        next_midnight = datetime.combine(
-            cur_local.date() + timedelta(days=1),
-            datetime.min.time(),
-            tzinfo=cur_local.tzinfo,
-        )
-        pairs.append(
-            (cur_local.astimezone(timezone.utc), next_midnight.astimezone(timezone.utc))
-        )
-        cur_local = next_midnight
+    cur = start
+    while day < last_day:
+        day += timedelta(days=1)
+        midnight = local_midnight(day).astimezone(timezone.utc)
+        # A midnight that a DST jump skips can land on or before the cursor.
+        if cur < midnight < end:
+            pairs.append((cur, midnight))
+            cur = midnight
 
-    if cur_local < end_local:
-        pairs.append((cur_local.astimezone(timezone.utc), end_dt))
-
+    if cur < end or not pairs:
+        pairs.append((cur, end))
     return pairs
+
+
+def allot_duration(
+    pieces: list[tuple[datetime, datetime]], total_sec: float
+) -> list[float]:
+    """Share a stored duration across pieces: each takes up to its own span,
+    the last takes whatever is left, so the pieces always add up to total_sec."""
+    remaining = total_sec
+    shares: list[float] = []
+    for i, (s, e) in enumerate(pieces):
+        share = remaining if i == len(pieces) - 1 else min((e - s).total_seconds(), remaining)
+        shares.append(share)
+        remaining -= share
+    return shares
 
 
 def split_session_by_day(
@@ -45,35 +85,12 @@ def split_session_by_day(
     returns a single entry. For overnight sessions, splits at each midnight.
     Uses duration_sec from the DB so manual edits are respected.
     """
-    start_local = datetime.fromisoformat(start_ts).astimezone()
-    end_local = datetime.fromisoformat(end_ts).astimezone()
-
-    start_date = start_local.date()
-    end_date = end_local.date()
-
-    # Fast path: same day (the common case)
-    if start_date == end_date:
-        return [(start_date, duration_sec)]
-
-    # Multi-day: split at each local midnight
-    result = []
-    current = start_local
-    remaining = duration_sec
-
-    while current.date() < end_date:
-        next_midnight = datetime.combine(
-            current.date() + timedelta(days=1),
-            datetime.min.time(),
-        ).astimezone(current.tzinfo)
-
-        day_secs = min((next_midnight - current).total_seconds(), remaining)
-        if day_secs > 0:
-            result.append((current.date(), day_secs))
-        remaining -= day_secs
-        current = next_midnight
-
-    # Final day (from midnight to end)
-    if remaining > 0:
-        result.append((end_date, remaining))
-
-    return result
+    pieces = split_at_midnights(
+        datetime.fromisoformat(start_ts), datetime.fromisoformat(end_ts)
+    )
+    shares = allot_duration(pieces, duration_sec)
+    return [
+        (s.astimezone().date(), secs)
+        for (s, _), secs in zip(pieces, shares)
+        if secs > 0 or len(pieces) == 1
+    ]
