@@ -1,8 +1,18 @@
 [project]
 name = "tt"
 version = "0.1.0"
+description = "Terminal time tracker: a CLI and a Textual TUI over one SQLite file"
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
-dependencies = ["rich", "textual>=0.60.0"]
+dependencies = ["rich", "textual>=6.8"]
+classifiers = [
+    "Environment :: Console",
+    "Operating System :: MacOS",
+    "Operating System :: POSIX :: Linux",
+    "Programming Language :: Python :: 3",
+]
 
 [project.optional-dependencies]
 dev = ["pytest>=8"]
@@ -10,9 +20,19 @@ dev = ["pytest>=8"]
 [project.scripts]
 tt = "tt.cli:main"
 
+[project.urls]
+Homepage = "https://github.com/marek-ryan/time-tracker"
+Issues = "https://github.com/marek-ryan/time-tracker/issues"
+
 [build-system]
-requires = ["setuptools>=68"]
+requires = ["setuptools>=77"]
 build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+include = ["tt*"]
+
+[tool.setuptools.package-data]
+tt = ["tui/*.tcss"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
