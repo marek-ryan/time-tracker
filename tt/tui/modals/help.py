@@ -47,7 +47,7 @@ SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("Enter / Space", "filter log and report by project"),
         ("s", "start a session here"),
         ("r", "rename the project"),
-        ("c", "change its colour"),
+        ("c", "change its color"),
         ("Esc", "clear the filter"),
     ]),
     ("REPORT PANEL  (3)", [
@@ -67,11 +67,11 @@ SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("d", "delete the selected or marked rows"),
         ("Space", "mark a row for multi-select"),
         ("m", "merge the marked rows, 2 or more"),
-        ("r", "resume it; paused rows resume at once"),
+        ("r", "resume the newest session; paused rows at once"),
         ("y", "copy the note to the clipboard"),
         ("f", "fullscreen the log"),
         ("/", "filter by project or note"),
-        ("Esc", "clear the filter, then the marks"),
+        ("Esc", "clear the marks, then the filter"),
         ("", ("Arrows work like j / k, and PgUp / PgDn jump a "
               "screen at a time.")),
     ]),
@@ -81,13 +81,14 @@ SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
         ("Tab", "next field"),
         ("Shift+Tab", "previous field"),
         ("↑ / ↓", "pick a project from the list"),
-        ("j / k", "move in the colour list"),
+        ("j / k", "move in the color list"),
         ("Enter", "confirm or save"),
         ("Ctrl+↑↓", "±15 min on a time, ±1 day on a date"),
         ("Ctrl+Shift+↑↓", "±1 hour on a time field"),
         ("t", "merge: switch span / sum"),
         ("y / n", "answer a confirmation"),
         ("Esc", "cancel"),
+        ("", "A list too long for its dialog scrolls with j / k, the arrows and PgUp / PgDn."),
     ]),
 ]
 
@@ -262,7 +263,7 @@ def distribute(
     strict grid would size every row to its tallest card and push the
     bottom row off the screen. Dealing in section order instead leaves
     whichever column drew the long cards overflowing while its
-    neighbour sits half empty.
+    neighbor sits half empty.
     """
     columns: list[list] = [[] for _ in range(count)]
     heights = [0] * count

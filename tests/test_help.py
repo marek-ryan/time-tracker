@@ -96,7 +96,16 @@ def test_a_single_character_search_looks_up_a_key():
     assert "jump to the newest row" in out
     # Not a substring sweep: "merge" and "change" both contain a g.
     assert "merge the marked rows" not in out
-    assert "change its colour" not in out
+    assert "change its color" not in out
+
+
+def test_the_sheet_spells_color_the_us_way():
+    # It said "colour" twice, and the check above passes either way.
+    assert "change its color" in render()
+    assert "move in the color list" in render()
+    assert not [
+        what for _, entries in SECTIONS for _, what in entries if "colour" in what.lower()
+    ]
 
 
 def test_a_single_character_search_tells_upper_from_lower():

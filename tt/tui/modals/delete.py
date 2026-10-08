@@ -1,19 +1,17 @@
 from __future__ import annotations
 
 import sqlite3
-from datetime import datetime
 
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical
-from textual.screen import ModalScreen
 from textual.widgets import Label, Static
 
 from tt import db
-from tt.display import fmt_duration
+from tt.tui.modals.session_list import SessionListModal
 
 
-class DeleteConfirmModal(ModalScreen):
+class DeleteConfirmModal(SessionListModal):
     BINDINGS = [
         Binding("y", "confirm", "Yes — delete"),
         Binding("n", "dismiss_modal", "No — cancel"),
@@ -27,20 +25,12 @@ class DeleteConfirmModal(ModalScreen):
     def compose(self) -> ComposeResult:
         count = len(self._sessions)
         title = f"Delete {'session' if count == 1 else f'{count} sessions'}?"
-        with Vertical(id="delete-dialog"):
+        with Vertical(id="delete-dialog", classes="session-dialog"):
             yield Label(title, id="modal-title")
             for row in self._sessions[:10]:
-                start_dt = datetime.fromisoformat(row["start_ts"]).astimezone()
-                end_dt = datetime.fromisoformat(row["end_ts"]).astimezone()
-                desc = (
-                    f"  {row['project']}  "
-                    f"{start_dt.strftime('%Y-%m-%d')}  "
-                    f"{start_dt.strftime('%H:%M')}–{end_dt.strftime('%H:%M')}  "
-                    f"{fmt_duration(row['duration_sec'])}"
-                )
-                yield Label(desc, classes="session-row")
+                yield self.session_row(row)
             if count > 10:
-                yield Label(f"  … and {count - 10} more", classes="session-row")
+                yield Label(f"  … and {count - 10} more", classes="session-more")
             yield Label("")
             yield Static(
                 "[bold green]y[/bold green]: confirm  [bold red]n[/bold red] / [dim]Esc[/dim]: cancel",

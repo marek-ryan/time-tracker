@@ -5,41 +5,51 @@ from datetime import date, datetime
 
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Vertical
-from textual.screen import ModalScreen
-from textual.widgets import Input, Label, ListView, ListItem, Static
+from textual.containers import Horizontal, Vertical, VerticalScroll
+from textual.widgets import Input, Label, ListView, Static
 
 from tt import db
 from tt.config import assign_color, load_colors
-from tt.tui.utils import parse_hhmm, day_of_week_label, adjust_time, adjust_date
+from tt.tui.modals.form import ProjectFormModal
+from tt.tui.utils import adjust_date, adjust_time, clip, day_of_week_label, parse_start, save_colors_or_warn
 
 
-class EditActiveModal(ModalScreen):
+class EditActiveModal(ProjectFormModal):
     """Edit a running (active) session — no end time since it's still going."""
 
     BINDINGS = [
         Binding("escape", "dismiss_modal", "Cancel", show=True),
     ]
 
+    AFTER_PROJECT = "#date-input"
+    LIST_ON_DEMAND = True
+
     def __init__(self, session: sqlite3.Row) -> None:
         super().__init__()
         self._session = session
-        self._all_projects: list[str] = []
+        self._start_utc = datetime.fromisoformat(session["start_ts"])
+        start_local = self._start_utc.astimezone()
+        self._initial_date = start_local.strftime("%Y-%m-%d")
+        self._initial_start = start_local.strftime("%H:%M")
 
     def compose(self) -> ComposeResult:
-        start_local = datetime.fromisoformat(self._session["start_ts"]).astimezone()
-        with Vertical(id="edit-dialog"):
-            yield Label(f"Edit Timer — {self._session['project']}", id="modal-title")
-            yield Label("Project", classes="field-label")
-            yield Input(value=self._session["project"], id="project-input", placeholder="Project name")
-            yield ListView(id="project-list")
-            yield Label("Date (YYYY-MM-DD)", classes="field-label")
-            yield Input(value=start_local.strftime("%Y-%m-%d"), id="date-input", placeholder="YYYY-MM-DD")
-            yield Label("", id="date-preview")
-            yield Label("Start (HH:MM)", classes="field-label")
-            yield Input(value=start_local.strftime("%H:%M"), id="start-input", placeholder="HH:MM")
-            yield Label("Note", classes="field-label")
-            yield Input(value=self._session["note"] or "", id="note-input", placeholder="Optional note")
+        with Vertical(id="edit-dialog", classes="form"):
+            yield Label(f"Edit Timer — {clip(self._session['project'])}", id="modal-title", markup=False)
+            with VerticalScroll(classes="form-fields", can_focus=False):
+                with Horizontal(classes="form-row"):
+                    yield Label("Project", classes="row-label")
+                    yield Input(value=self._session["project"], id="project-input", placeholder="Project name")
+                yield ListView(id="project-list")
+                with Horizontal(classes="form-row"):
+                    yield Label("Date", classes="row-label")
+                    yield Input(value=self._initial_date, id="date-input", placeholder="YYYY-MM-DD")
+                    yield Label("", id="date-preview")
+                with Horizontal(classes="form-row"):
+                    yield Label("Start", classes="row-label")
+                    yield Input(value=self._initial_start, id="start-input", placeholder="HH:MM")
+                with Horizontal(classes="form-row"):
+                    yield Label("Note", classes="row-label")
+                    yield Input(value=self._session["note"] or "", id="note-input", placeholder="Optional note")
             yield Label("", id="error-label")
             yield Static(
                 "[dim]Tab[/dim]: next  [dim]↑↓[/dim]: pick project  "
@@ -48,26 +58,13 @@ class EditActiveModal(ModalScreen):
             )
 
     def on_mount(self) -> None:
-        self._all_projects = db.get_projects()
-        self._populate_list(self._all_projects)
-        lv = self.query_one("#project-list", ListView)
-        lv.can_focus = False
+        self._load_projects()
         self.query_one("#project-input", Input).focus()
         date_val = self.query_one("#date-input", Input).value.strip()
         self.query_one("#date-preview", Label).update(day_of_week_label(date_val))
 
-    def _populate_list(self, projects: list[str]) -> None:
-        lv = self.query_one("#project-list", ListView)
-        lv.clear()
-        for p in projects:
-            lv.append(ListItem(Label(p), name=p))
-
     def on_input_changed(self, event: Input.Changed) -> None:
-        if event.input.id == "project-input":
-            text = event.value.strip().lower()
-            filtered = [p for p in self._all_projects if text in p.lower()] if text else self._all_projects
-            self._populate_list(filtered)
-        elif event.input.id == "date-input":
+        if event.input.id == "date-input":
             self.query_one("#date-preview", Label).update(day_of_week_label(event.value.strip()))
 
     def on_input_submitted(self, event: Input.Submitted) -> None:
@@ -79,7 +76,6 @@ class EditActiveModal(ModalScreen):
     def on_key(self, event) -> None:
         focused = self.focused
         proj_input = self.query_one("#project-input", Input)
-        lv = self.query_one("#project-list", ListView)
 
         # Ctrl+Up/Down: adjust date ±1 day or time ±15min
         if isinstance(focused, Input) and focused.id in ("date-input", "start-input"):
@@ -88,14 +84,12 @@ class EditActiveModal(ModalScreen):
                     new_val = adjust_date(focused.value.strip(), 1)
                     if new_val:
                         focused.value = new_val
-                        self.query_one("#date-preview", Label).update(day_of_week_label(new_val))
                     event.stop()
                     return
                 elif event.key == "ctrl+down":
                     new_val = adjust_date(focused.value.strip(), -1)
                     if new_val:
                         focused.value = new_val
-                        self.query_one("#date-preview", Label).update(day_of_week_label(new_val))
                     event.stop()
                     return
             else:
@@ -115,66 +109,61 @@ class EditActiveModal(ModalScreen):
                     event.stop()
                     return
 
-        if event.key == "down" and focused == proj_input:
-            lv.action_cursor_down()
-            self._sync_list_to_input()
-            event.stop()
-            return
-        if event.key == "up" and focused == proj_input:
-            lv.action_cursor_up()
-            self._sync_list_to_input()
+        if event.key in ("down", "up") and focused == proj_input:
+            self._pick_project(1 if event.key == "down" else -1)
             event.stop()
             return
         if event.key == "enter":
             self._save()
             event.stop()
 
-    def _sync_list_to_input(self) -> None:
-        lv = self.query_one("#project-list", ListView)
-        highlighted = lv.highlighted_child
-        if highlighted is not None and highlighted.name:
-            self.query_one("#project-input", Input).value = highlighted.name
-
-    def on_list_view_selected(self, event: ListView.Selected) -> None:
-        if event.item.name:
-            self.query_one("#project-input", Input).value = event.item.name
-            self.query_one("#date-input", Input).focus()
-
     def _save(self) -> None:
         project_str = self.query_one("#project-input", Input).value.strip()
         date_str = self.query_one("#date-input", Input).value.strip()
         start_str = self.query_one("#start-input", Input).value.strip()
         note_str = self.query_one("#note-input", Input).value.strip() or None
-        error_label = self.query_one("#error-label", Label)
 
         if not project_str:
-            error_label.update("[red]Project name cannot be empty[/red]")
+            self.show_error("Project name cannot be empty")
             return
 
         try:
             new_date = date.fromisoformat(date_str)
         except ValueError:
-            error_label.update("[red]Invalid date — use YYYY-MM-DD[/red]")
+            self.show_error("Invalid date, use YYYY-MM-DD")
             return
 
-        reference_day = datetime.combine(new_date, datetime.min.time()).astimezone()
-        start_utc = parse_hhmm(start_str, reference_day)
-        if start_utc is None:
-            error_label.update("[red]Invalid start time — use HH:MM[/red]")
-            return
+        if (date_str, start_str) == (self._initial_date, self._initial_start):
+            # Untouched, so the timer keeps the seconds the field hides.
+            start_utc = self._start_utc
+        else:
+            try:
+                start_utc = parse_start(new_date, start_str)
+            except ValueError as e:
+                self.show_error(str(e))
+                return
 
         if start_utc > datetime.now(start_utc.tzinfo):
-            error_label.update("[red]Start time cannot be in the future[/red]")
+            self.show_error("Start time cannot be in the future")
+            return
+        # A start moved back over saved time counts that time twice once
+        # the timer stops. Only the newly covered part is checked; running
+        # timers side by side are allowed.
+        if start_utc < self._start_utc and self._held_for_overlap(
+            start_utc, self._start_utc, with_timers=False
+        ):
             return
 
         new_project = project_str if project_str != self._session["project"] else None
+        try:
+            db.update_active_session(
+                self._session["id"], start_utc, note_str, project=new_project
+            )
+        except ValueError as e:
+            self.show_error(str(e))
+            return
         if new_project:
-            colors = load_colors()
-            assign_color(new_project, colors)
-
-        db.update_active_session(
-            self._session["id"], start_utc, note_str, project=new_project
-        )
+            save_colors_or_warn(self.app, assign_color, new_project, load_colors())
         self.dismiss(True)
 
     def action_dismiss_modal(self) -> None:

@@ -10,11 +10,27 @@ Screen {
     layout: horizontal;
 }
 
+/* 36 wide from 100 columns up; narrower below, so an 80 column terminal
+   still leaves the log room for its times. */
 #left-column {
-    width: 36;
-    min-width: 28;
+    width: 36%;
+    min-width: 30;
+    max-width: 36;
     layout: vertical;
     height: 1fr;
+}
+
+/* Fullscreen (f): the report or the log alone. */
+#main-layout.-full-log #left-column,
+#main-layout.-full-report #timers-panel,
+#main-layout.-full-report #projects-panel,
+#main-layout.-full-report #log-panel {
+    display: none;
+}
+
+#main-layout.-full-report #left-column {
+    width: 1fr;
+    max-width: 100%;
 }
 
 #log-panel {
@@ -27,28 +43,48 @@ Screen {
 
 /* ── Left column panels ───────────────────────────────────────────────────── */
 
+/* The lines are fitted to the content width, so a scrollbar that comes
+   and goes must not change it: a one-cell gutter stands in for the right
+   padding. */
 #timers-panel {
     height: auto;
     min-height: 4;
     max-height: 8;
     border: round #444444;
     border-title-align: left;
-    padding: 0 1;
+    padding: 0 0 0 1;
+    overflow-x: hidden;
+    scrollbar-gutter: stable;
+    scrollbar-size-vertical: 1;
 }
 
 #projects-panel {
     height: 1fr;
     border: round #444444;
     border-title-align: left;
-    padding: 0 1;
-    overflow-y: auto;
+    padding: 0 0 0 1;
+    overflow-x: hidden;
+    scrollbar-gutter: stable;
+    scrollbar-size-vertical: 1;
 }
 
+/* One line per timer or project: the panels scroll their cursor into
+   view by line number, which a wrapped line would throw off. */
+#timers-content,
+#projects-content {
+    height: auto;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+/* A stable gutter keeps the width the bars are fitted to from changing
+   when the scrollbar comes and goes; it stands in for the right padding. */
 #report-panel {
     height: 1fr;
     border: round #444444;
     border-title-align: left;
-    padding: 0 1;
+    padding: 0 0 0 1;
+    scrollbar-gutter: stable;
 }
 
 #report-content {
@@ -160,7 +196,10 @@ ModalScreen {
     padding: 1 2;
 }
 
+/* 1fr rather than auto, so a long project name wraps instead of
+   running off the dialog. */
 #modal-title {
+    width: 1fr;
     text-style: bold;
     color: $accent;
     margin-bottom: 1;
@@ -171,9 +210,57 @@ ModalScreen {
     margin-top: 1;
 }
 
+.field-value,
+#rename-error {
+    width: 1fr;
+}
+
+/* Start, add, edit and edit timer: labels beside their fields, and the
+   fields scroll when the screen is short (FormModal sets the height). */
+.form-fields {
+    height: auto;
+    scrollbar-size-vertical: 1;
+}
+
+.form-row {
+    height: auto;
+}
+
+.row-label {
+    width: 8;
+    height: 3;
+    content-align: left middle;
+    color: $text-muted;
+}
+
+.row-label.inline {
+    width: 5;
+    padding-left: 1;
+}
+
+.form-row > Input {
+    width: 1fr;
+}
+
+/* Room for the value plus the cursor after it, inside the border and
+   the padding, so a full field doesn't scroll its first digit away. */
+.form-row > #date-input {
+    width: 17;
+}
+
+/* HH:MM and the cursor, with one cell of padding a side rather than
+   two, which leaves the duration room for "end ≤ start" and "no such
+   time" even beside the scrollbar the fields get on a short screen. */
+.form-row > #start-input,
+.form-row > #end-input {
+    width: 10;
+    padding: 0 1;
+}
+
 #date-preview,
 #duration-preview {
-    height: 1;
+    height: 3;
+    content-align: left middle;
     padding: 0 1;
     color: $text-muted;
 }
@@ -194,7 +281,7 @@ Input:focus {
     max-height: 6;
     background: #2a2a2a;
     border: solid #444444;
-    margin-bottom: 1;
+    margin-left: 8;
 }
 
 ListView > ListItem {
@@ -209,16 +296,40 @@ ListView > ListItem.--highlight {
     background: #2e4a6e;
 }
 
+/* Wraps rather than cutting a long message off, and takes no room
+   until there is something to say (FormModal.show_error). */
 #error-label {
-    height: 1;
+    width: 1fr;
+    height: auto;
     margin-top: 1;
+    display: none;
 }
 
 #warning-label {
+    width: 1fr;
     margin: 1 0;
 }
 
+/* A session in a confirmation: the name gives way, the times don't.
+   SessionListModal sizes the dialog to the longest of these. */
 .session-row {
+    height: 1;
+    color: $text-muted;
+    padding: 0 1;
+}
+
+.session-row > .row-name {
+    width: 1fr;
+    text-wrap: nowrap;
+    text-overflow: ellipsis;
+}
+
+.session-row > .row-details {
+    width: auto;
+    padding-left: 2;
+}
+
+.session-more {
     color: $text-muted;
     padding: 0 1;
 }
@@ -231,6 +342,12 @@ ListView > ListItem.--highlight {
 #mode-label {
     margin: 1 0;
     color: $text;
+}
+
+/* Padded rather than indented, so a refusal that wraps stays aligned. */
+#merge-result {
+    width: 1fr;
+    padding-left: 2;
 }
 
 #color-list {

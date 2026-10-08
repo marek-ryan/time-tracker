@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import re
 from io import StringIO
 
 from rich.console import Console as RichConsole
@@ -10,11 +11,118 @@ from textual.widgets import Static
 
 from tt import db
 from tt.config import load_colors
-from tt.display import render_daily, render_weekly, render_monthly
+from tt.display import BAR_CHAR, BAR_MAX_WIDTH, render_daily, render_weekly, render_monthly
 from tt.interactive import _get_range_for_period
 
 VIEW_KEYS = ["day", "week", "month"]
 VIEW_LABELS = {"day": "Day", "week": "Week", "month": "Month"}
+
+# Wide enough that the renderers never wrap a line; fit_bars then makes
+# each line fit the panel.
+_RENDER_WIDTH = 500
+# Below this many cells beside the labels, bars go on lines of their own.
+_MIN_BAR = 4
+# Two or more spaces after a line's text has started: the padding that
+# lines the durations up in a column.
+_PADDING = re.compile(r"(?<=\S) {2,}")
+_GAP = re.compile(r" {2,}")
+
+
+def _padding_run(line: Text) -> re.Match | None:
+    runs = list(_PADDING.finditer(line.plain))
+    return max(runs, key=lambda m: m.end() - m.start()) if runs else None
+
+
+def _shorten(line: Text, run: re.Match, cells: int) -> Text:
+    """
+    Take cells off a line from the padding before its duration, down to
+    two spaces, and then off the end of the name before it.
+
+    Only the name is cut, and in cells: wide characters cut as many
+    characters as cells took the indentation with them and left a bare
+    "…" at the edge of the panel. A name that doesn't end on the cell
+    is padded back, so the duration lands where every other line's does.
+    """
+    padding = min(cells, run.end() - run.start() - 2)
+    line = line[:run.start()] + line[run.start() + padding:]
+    cells -= padding
+    if cells <= 0:
+        return line
+    name_end = run.start()
+    gaps = list(_GAP.finditer(line.plain, 0, name_end))
+    name_start = gaps[-1].end() if gaps else 0
+    name = line[name_start:name_end]
+    target = name.cell_len - cells
+    name.truncate(max(0, target - 1))
+    name.rstrip()
+    name.append("…")
+    name.pad_right(max(0, target - name.cell_len))
+    return line[:name_start] + name + line[name_end:]
+
+
+def fit_labels(lines: list[Text], width: int) -> list[Text]:
+    """
+    Report lines cut to width instead of wrapped.
+
+    The renderers pad every name to the longest one, so a single long
+    name made each line wider than the side panel and the duration
+    wrapped at its inner space. Lines whose durations share a column
+    give up the same number of cells, so the column stays straight.
+    """
+    columns: dict[int, int] = {}
+    runs = [_padding_run(line) for line in lines]
+    for line, run in zip(lines, runs):
+        if run is not None:
+            columns[run.end()] = max(columns.get(run.end(), 0), line.cell_len - width)
+    return [
+        line if run is None or columns[run.end()] <= 0 else _shorten(line, run, columns[run.end()])
+        for line, run in zip(lines, runs)
+    ]
+
+
+def fit_bars(text: Text, width: int) -> Text:
+    """
+    Fit the bars at the end of report lines to the panel width.
+
+    The renderers draw bars up to BAR_MAX_WIDTH after the label and the
+    panel used to render 32 columns wide whatever its size, so bars
+    wrapped wherever they fell, fullscreen included. Every bar is scaled
+    by the same factor, which keeps them comparable. Where the labels
+    leave no room, as in the side panel, each bar goes on its own line
+    under its label and spans up to the full width.
+    """
+    lines = text.split("\n", allow_blank=True)
+    bars = []
+    for i, line in enumerate(lines):
+        plain = line.plain
+        length = len(plain) - len(plain.rstrip(BAR_CHAR))
+        if length:
+            bars.append((i, len(plain) - length, length))
+    if not bars:
+        return text
+    room = min(width - lines[i][:label].cell_len for i, label, _ in bars)
+    inline = room >= _MIN_BAR
+    scale = min(1.0, (room if inline else width) / BAR_MAX_WIDTH)
+    with_bar = {i: (label, length) for i, label, length in bars}
+    heads = []
+    for i, line in enumerate(lines):
+        head = line[:with_bar[i][0]] if i in with_bar else line
+        if i in with_bar and not inline:
+            head.rstrip()
+        heads.append(head)
+    # Inline bars mean every label fits; otherwise a total can be too wide too.
+    if not inline:
+        heads = fit_labels(heads, width)
+    for i, (head, line) in enumerate(zip(heads, lines)):
+        if i not in with_bar:
+            lines[i] = head
+            continue
+        label, length = with_bar[i]
+        if not inline:
+            head.append("\n")
+        head.append_text(line[label:label + max(1, round(length * scale))])
+        lines[i] = head
+    return Text("\n").join(lines)
 
 
 class ReportPanel(VerticalScroll, can_focus=True):
@@ -47,9 +155,19 @@ class ReportPanel(VerticalScroll, can_focus=True):
         self.refresh_data()
         self.set_interval(30, self.refresh_data)
 
+    def on_resize(self) -> None:
+        # The bars are sized to the panel, which changes with the terminal
+        # and with fullscreen.
+        self.refresh_data()
+
     def set_filter(self, project: str | None) -> None:
+        """Show one project only. Called by the app, which keeps the panels in step."""
         self._project_filter = project
         self.refresh_data()
+
+    def set_expanded(self, expanded: bool) -> None:
+        self._expanded = expanded
+        self._update_title()
 
     def _update_title(self) -> None:
         label = VIEW_LABELS[self._view]
@@ -68,12 +186,12 @@ class ReportPanel(VerticalScroll, can_focus=True):
         if self._project_filter:
             rows = [r for r in rows if r["project"] == self._project_filter]
 
-        panel_width = self.content_size.width if self.content_size.width > 0 else 32
+        panel_width = self.scrollable_content_region.width or 32
         buf = StringIO()
         # color_system="standard" forces ANSI 16-color codes (e.g. \x1b[92m for bright_green)
         # which match exactly what Textual uses for its own rendering.
         # Without this, StringIO auto-detection returns None and strips all color codes.
-        con = RichConsole(file=buf, width=panel_width, force_terminal=True, color_system="standard")
+        con = RichConsole(file=buf, width=_RENDER_WIDTH, force_terminal=True, color_system="standard")
 
         if period == "day":
             render_daily(rows, colors, ref_date, con=con)
@@ -86,7 +204,7 @@ class ReportPanel(VerticalScroll, can_focus=True):
 
         content_widget = self.query_one("#report-content", Static)
         if raw_output.strip():
-            content = Text.from_ansi(raw_output)
+            content = fit_bars(Text.from_ansi(raw_output), panel_width)
         else:
             content = Text("No sessions.", style="dim")
 
@@ -129,33 +247,7 @@ class ReportPanel(VerticalScroll, can_focus=True):
 
     # ── Expand / collapse ─────────────────────────────────────────
     def action_toggle_expand(self) -> None:
-        self._expanded = not self._expanded
-        self._apply_expand_state()
-        self._update_title()
-        self.refresh_data()
-
-    def _apply_expand_state(self) -> None:
-        from tt.tui.panels.timers import TimersPanel
-        from tt.tui.panels.projects import ProjectsPanel
-        from tt.tui.panels.log import LogPanel
-        try:
-            timers = self.app.query_one(TimersPanel)
-            projects = self.app.query_one(ProjectsPanel)
-            log = self.app.query_one(LogPanel)
-            left_col = self.app.query_one("#left-column")
-        except Exception:
-            return
-
-        if self._expanded:
-            timers.display = False
-            projects.display = False
-            log.display = False
-            left_col.styles.width = "1fr"
-        else:
-            timers.display = True
-            projects.display = True
-            log.display = True
-            left_col.styles.width = 36
+        self.app.toggle_fullscreen(self.id)
 
     # ── h/l cycle views in expanded mode ─────────────────────────
     def on_key(self, event) -> None:

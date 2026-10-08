@@ -7,7 +7,8 @@ from textual.containers import Vertical
 from textual.screen import ModalScreen
 from textual.widgets import Label, Static
 
-from tt.config import load_colors, save_colors
+from tt.config import ConfigError, editing_colors, load_colors
+from tt.tui.utils import clip
 
 # Standard 16-color ANSI palette — works reliably in all terminals (Kitty, etc.)
 NAMED_COLORS = [
@@ -48,7 +49,7 @@ class ColorPickerModal(ModalScreen):
 
     def compose(self) -> ComposeResult:
         with Vertical(id="color-dialog"):
-            yield Label(f"Color — {self._project}", id="modal-title")
+            yield Label(f"Color — {clip(self._project)}", id="modal-title", markup=False)
             yield Static("", id="color-list")
             yield Static(
                 "[dim]j/k[/dim]: navigate  [dim]Enter[/dim]: apply  [dim]Esc[/dim]: cancel",
@@ -81,9 +82,13 @@ class ColorPickerModal(ModalScreen):
 
     def action_select_color(self) -> None:
         chosen = NAMED_COLORS[self._selected_idx]
-        colors = load_colors()
-        colors[self._project] = chosen
-        save_colors(colors)
+        try:
+            with editing_colors() as colors:
+                colors[self._project] = chosen
+        except ConfigError as exc:
+            self.app.notify(str(exc), severity="error", timeout=5, markup=False)
+            self.dismiss(None)
+            return
         self.dismiss(chosen)
 
     def action_dismiss_modal(self) -> None:

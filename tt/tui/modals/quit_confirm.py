@@ -23,12 +23,12 @@ class QuitConfirmModal(ModalScreen):
     def compose(self) -> ComposeResult:
         with Vertical(id="quit-dialog"):
             yield Label("Quit tt?", id="modal-title")
+            if self._active_count == 1:
+                warning = "1 timer is still running. It will be stopped."
+            else:
+                warning = f"{self._active_count} timers are still running. They will be stopped."
             if self._active_count:
-                label = "timer" if self._active_count == 1 else "timers"
-                yield Static(
-                    f"[yellow]{self._active_count} {label} still running — they will be stopped.[/yellow]",
-                    id="warning-label",
-                )
+                yield Static(f"[yellow]{warning}[/yellow]", id="warning-label")
             yield Static(
                 "[dim]y[/dim]: quit  [dim]n / Esc[/dim]: stay",
                 id="modal-hint",

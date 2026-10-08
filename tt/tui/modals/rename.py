@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical
@@ -8,6 +9,7 @@ from textual.widgets import Input, Label, Static
 
 from tt import db
 from tt.config import load_colors, rename_project_color
+from tt.tui.utils import clip, save_colors_or_warn
 
 
 class RenameProjectModal(ModalScreen):
@@ -24,7 +26,7 @@ class RenameProjectModal(ModalScreen):
         with Vertical(id="rename-dialog"):
             yield Label("Rename Project", id="modal-title")
             yield Label("Current name:", classes="field-label")
-            yield Label(self._project, classes="field-value")
+            yield Label(clip(self._project), classes="field-value", markup=False)
             yield Label("New name:", classes="field-label")
             yield Input(value=self._project, placeholder="New project name…", id="new-name-input")
             yield Label("", id="rename-error")
@@ -51,8 +53,12 @@ class RenameProjectModal(ModalScreen):
         if new_name == self._project:
             self.dismiss(None)
             return
-        db.rename_project(self._project, new_name)
-        rename_project_color(self._project, new_name, load_colors())
+        try:
+            db.rename_project(self._project, new_name)
+        except ValueError as e:
+            error_label.update(Text(str(e), style="red"))
+            return
+        save_colors_or_warn(self.app, rename_project_color, self._project, new_name, load_colors())
         self.dismiss(new_name)
 
     def action_dismiss_modal(self) -> None:

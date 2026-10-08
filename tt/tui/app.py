@@ -1,16 +1,19 @@
 from __future__ import annotations
 
+from rich.terminal_theme import TerminalTheme
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
+from textual.reactive import Reactive
 from textual.widgets import Footer
 
 from tt import db
-from tt.config import assign_color, load_colors
+from tt.config import assign_color, config_problem, load_colors
 from tt.tui.panels.timers import TimersPanel
 from tt.tui.panels.log import LogPanel
 from tt.tui.panels.projects import ProjectsPanel
 from tt.tui.panels.report import ReportPanel
+from tt.tui.utils import save_colors_or_warn
 
 
 class TimeTrackerApp(App):
@@ -31,6 +34,26 @@ class TimeTrackerApp(App):
         Binding("q", "request_quit", "Quit"),
     ]
 
+    # Textual turns ANSI colors into RGB through a theme, and its default
+    # one gives red, magenta and both bright forms the same pink, which
+    # left six of the thirteen project colors to tell apart. These are
+    # kitty's defaults, all distinct. The terminal's own palette
+    # (ansi_color) would match the CLI, but a dialog's dimmed backdrop
+    # then drops every colored name behind it.
+    ansi_theme_dark = Reactive(TerminalTheme(
+        (0, 0, 0),
+        (221, 221, 221),
+        [(0, 0, 0), (204, 4, 3), (25, 203, 0), (206, 203, 0),
+         (13, 115, 204), (203, 30, 209), (13, 205, 205), (221, 221, 221)],
+        [(118, 118, 118), (242, 32, 31), (35, 253, 0), (255, 253, 0),
+         (26, 143, 255), (253, 40, 255), (20, 255, 255), (255, 255, 255)],
+    ), init=False)
+
+    def __init__(self) -> None:
+        super().__init__()
+        # The panel shown alone (f on the report or the log), if any.
+        self._fullscreen: str | None = None
+
     def compose(self) -> ComposeResult:
         with Horizontal(id="main-layout"):
             with Vertical(id="left-column"):
@@ -40,9 +63,18 @@ class TimeTrackerApp(App):
             yield LogPanel(id="log-panel")
         yield Footer()
 
-    def on_mount(self) -> None:
+    def on_load(self) -> None:
+        # Before compose: the panels query the database as they mount, and
+        # on a fresh data dir there are no tables until this runs.
         db.init_db()
+
+    def on_mount(self) -> None:
         self.set_timer(0.1, lambda: self.query_one("#timers-panel").focus())
+        # The panels carry on with what config.toml gives up, so say once
+        # that a hand edit broke it rather than lose colors without a word.
+        problem = config_problem()
+        if problem:
+            self.notify(problem, severity="warning", timeout=10, markup=False)
 
     # ── Panel focus helpers ─────────────────────────────────────────────────
 
@@ -56,6 +88,10 @@ class TimeTrackerApp(App):
 
     def _focus_panel(self, idx: int) -> None:
         panel_id = self._PANEL_IDS[idx]
+        # Every other panel is hidden in fullscreen. Focusing one there
+        # left its keys live on rows nobody could see, so leave first.
+        if self._fullscreen not in (None, panel_id):
+            self._set_fullscreen(None)
         if panel_id == "log-panel":
             self.query_one(LogPanel).query_one("DataTable").focus()
         else:
@@ -83,6 +119,33 @@ class TimeTrackerApp(App):
         idx = self._focused_panel_index()
         self._focus_panel((idx + 1) % len(self._PANEL_IDS))
 
+    # ── Shared panel state ──────────────────────────────────────────────────
+
+    def set_project_filter(self, project: str | None) -> None:
+        """Filter Projects, Report and Log to one project, or clear it everywhere."""
+        self.query_one(ProjectsPanel).set_filter(project)
+        self.query_one(ReportPanel).set_filter(project)
+        self.query_one(LogPanel).set_filter(project)
+
+    def refresh_panels(self) -> None:
+        """Redraw every panel from the database after a change."""
+        self.query_one(TimersPanel).refresh_data()
+        self.query_one(ProjectsPanel).refresh_data()
+        self.query_one(ReportPanel).refresh_data()
+        self.query_one(LogPanel).refresh_data()
+
+    def toggle_fullscreen(self, panel_id: str) -> None:
+        """Show a panel alone, or go back to the full layout."""
+        self._set_fullscreen(None if self._fullscreen == panel_id else panel_id)
+
+    def _set_fullscreen(self, panel_id: str | None) -> None:
+        self._fullscreen = panel_id
+        layout = self.query_one("#main-layout")
+        layout.set_class(panel_id == "log-panel", "-full-log")
+        layout.set_class(panel_id == "report-panel", "-full-report")
+        self.query_one(LogPanel).set_expanded(panel_id == "log-panel")
+        self.query_one(ReportPanel).set_expanded(panel_id == "report-panel")
+
     # ── Session actions ─────────────────────────────────────────────────────
 
     def action_start_session(self) -> None:
@@ -94,10 +157,13 @@ class TimeTrackerApp(App):
             return
         project = result["project"]
         note = result.get("note")
-        colors = load_colors()
-        assign_color(project, colors)
-        db.start_session(project, note=note)
-        self.notify(f"Started: {project}", timeout=2)
+        try:
+            db.start_session(project, note=note)
+        except ValueError as e:
+            self.notify(str(e), severity="error", timeout=4, markup=False)
+            return
+        save_colors_or_warn(self, assign_color, project, load_colors())
+        self.notify(f"Started: {project}", timeout=2, markup=False)
         self.query_one(TimersPanel).refresh_data()
         self.query_one(ProjectsPanel).refresh_data()
 
@@ -109,9 +175,7 @@ class TimeTrackerApp(App):
         if not result:
             return
         self.notify("Session added", timeout=2)
-        self.query_one(LogPanel).refresh_data()
-        self.query_one(ProjectsPanel).refresh_data()
-        self.query_one(ReportPanel).refresh_data()
+        self.refresh_panels()
 
     # ── Help ────────────────────────────────────────────────────────────────
 

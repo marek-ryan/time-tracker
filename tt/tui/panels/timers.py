@@ -2,35 +2,55 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 
+from rich.cells import cell_len
 from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
+from textual.containers import VerticalScroll
 from textual.widgets import Static
 
 from tt import db
 from tt.config import get_project_color, load_colors
 from tt.display import fmt_hms
+from tt.tui.utils import clip, keep_line_visible
+
+# Narrower than this beside the time, a note is left out.
+_MIN_NOTE = 4
 
 
-class TimersPanel(Static, can_focus=True):
+class TimersPanel(VerticalScroll, can_focus=True):
+    """Running timers, one per line, scrolled to keep the selected one in view."""
+
     BORDER_TITLE = "[1]-Timers"
 
     BINDINGS = [
         Binding("k", "cursor_up", "Up", show=False),
         Binding("j", "cursor_down", "Down", show=False),
+        # Arrows move the selection too, rather than scrolling it out of view.
+        Binding("up", "cursor_up", "Up", show=False),
+        Binding("down", "cursor_down", "Down", show=False),
         Binding("e", "edit_timer", "Edit"),
         Binding("p", "pause_timer", "Pause"),
         Binding("x", "stop_timer", "Stop"),
     ]
 
     def __init__(self, **kwargs) -> None:
-        super().__init__("[dim]No active timers[/dim]", markup=True, **kwargs)
+        super().__init__(**kwargs)
         self._selected_idx: int = 0
         self._sessions: list = []
+
+    def compose(self) -> ComposeResult:
+        yield Static("[dim]No active timers[/dim]", id="timers-content")
+
+    def update(self, content: str | Text) -> None:
+        self.query_one("#timers-content", Static).update(content)
 
     def on_mount(self) -> None:
         self._do_refresh()
         self.set_interval(1, self._do_refresh)
+
+    def on_resize(self) -> None:
+        self._rebuild_display()
 
     def _do_refresh(self) -> None:
         self._sessions = db.get_all_active()
@@ -45,23 +65,32 @@ class TimersPanel(Static, can_focus=True):
 
         colors = load_colors()
         now = datetime.now(timezone.utc)
+        # Fitted to the panel so only the name gets cut, never the time;
+        # 0 until the first layout.
+        width = self.scrollable_content_region.width or None
         output = Text()
         for i, row in enumerate(self._sessions):
             if i > 0:
                 output.append("\n")
             elapsed = (now - datetime.fromisoformat(row["start_ts"])).total_seconds()
-            hms = fmt_hms(elapsed)
+            hms = f"  {fmt_hms(elapsed)}"
             color = get_project_color(row["project"], colors)
             cursor = "▸" if i == self._selected_idx else " "
             dim_or_bold = "bold" if i == self._selected_idx else "dim"
+            room = None if width is None else width - 2 - cell_len(hms)
+            name = clip(row["project"], None if room is None else max(1, room))
 
             output.append(f"{cursor} ", style=dim_or_bold)
-            output.append(row["project"], style=color)
-            output.append(f"  {hms}", style=dim_or_bold)
-            if row["note"]:
-                output.append(f"  {row['note'][:22]}", style="dim")
+            output.append(name, style=color)
+            output.append(hms, style=dim_or_bold)
+            left = None if room is None else room - cell_len(name) - 2
+            if row["note"] and (left is None or left >= _MIN_NOTE):
+                output.append(f"  {clip(row['note'], left)}", style="dim")
 
         self.update(output)
+        # One line per timer (the panel doesn't wrap), so stop and pause
+        # never act on a timer scrolled out of sight.
+        self.call_after_refresh(keep_line_visible, self, self._selected_idx)
 
     def refresh_data(self) -> None:
         self._do_refresh()
@@ -88,7 +117,7 @@ class TimersPanel(Static, can_focus=True):
             if not saved:
                 self.app.notify("Discarded (< 1 min)", severity="warning", timeout=2)
             else:
-                self.app.notify(f"Paused: {project} — press r in Log to resume", timeout=3)
+                self.app.notify(f"Paused: {project}, press r in Log to resume", timeout=3, markup=False)
         self._refresh_siblings()
 
     def action_edit_timer(self) -> None:
@@ -121,7 +150,7 @@ class TimersPanel(Static, can_focus=True):
         if result and not result[4]:
             self.app.notify("Discarded (< 1 min)", severity="warning", timeout=2)
         else:
-            self.app.notify(f"Stopped: {row['project']}", timeout=2)
+            self.app.notify(f"Stopped: {row['project']}", timeout=2, markup=False)
         self._refresh_siblings()
 
     def get_selected_session(self):
