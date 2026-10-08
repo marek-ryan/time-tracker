@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import sqlite3
 from collections import defaultdict
+from collections.abc import Iterable
 from datetime import datetime, timedelta, timezone
 from typing import Sequence
 
+from rich.cells import cell_len
 from rich.console import Console
 from rich.rule import Rule
 from rich.table import Table
@@ -52,6 +54,15 @@ def to_local(dt: datetime) -> datetime:
     return dt.astimezone()
 
 
+def _pad(text: str, width: int) -> str:
+    # By cells, not characters: a CJK character takes two.
+    return text + " " * max(0, width - cell_len(text))
+
+
+def _name_width(projects: Iterable[str]) -> int:
+    return max(cell_len(p) for p in projects) + 2
+
+
 def render_log(rows: list[sqlite3.Row], colors: dict[str, str]) -> None:
     if not rows:
         console.print("[dim]No sessions found.[/dim]")
@@ -59,7 +70,7 @@ def render_log(rows: list[sqlite3.Row], colors: dict[str, str]) -> None:
 
     has_notes = any(row["note"] for row in rows)
     num_w = max(len(str(len(rows))), 1)
-    proj_w = max(max((len(row["project"]) for row in rows), default=0), len("Project"))
+    proj_w = max(max((cell_len(row["project"]) for row in rows), default=0), len("Project"))
     dur_w = max(max((len(fmt_duration(row["duration_sec"])) for row in rows), default=0), len("Duration"))
 
     def _make_table(show_header: bool) -> Table:
@@ -100,7 +111,8 @@ def render_log(rows: list[sqlite3.Row], colors: dict[str, str]) -> None:
             fmt_duration(row["duration_sec"]),
         ]
         if has_notes:
-            row_data.append(row["note"] or "")
+            # Text, not str: a str cell is parsed as markup and "[/x]" in a note crashes.
+            row_data.append(Text(row["note"] or ""))
         table.add_row(*row_data)
 
     console.print(table)
@@ -124,30 +136,31 @@ def render_daily(rows: list[sqlite3.Row], colors: dict[str, str], date: datetime
 
     max_val = max(by_project.values())
     total = sum(by_project.values())
-    proj_col_w = max(len(p) for p in by_project) + 2
+    proj_col_w = _name_width(by_project)
 
     for project, secs in sorted(by_project.items(), key=lambda x: -x[1]):
         color = get_project_color(project, colors)
         bar = make_bar(secs, max_val, color)
         dur = fmt_duration(secs)
-        label = Text(f"  {project:<{proj_col_w}}", style=color)
+        label = Text(f"  {_pad(project, proj_col_w)}", style=color)
         line = Text()
         line.append_text(label)
         line.append(f"  {dur:<10}  ")
         line.append_text(bar)
         c.print(line)
 
-    c.print(f"  {'Total':<{proj_col_w}}  {fmt_duration(total)}")
+    c.print(f"  {_pad('Total', proj_col_w)}  {fmt_duration(total)}")
     c.print()
 
 
 def render_weekly(rows: list[sqlite3.Row], colors: dict[str, str], week_start: datetime, con: Console | None = None) -> None:
     c = con or console
-    week_num = week_start.isocalendar()[1]
-    week_end = week_start + timedelta(days=6)
+    # Local dates: in UTC a local Monday midnight east of Greenwich is still Sunday.
+    week_start_date = to_local(week_start).date()
+    week_end_date = week_start_date + timedelta(days=6)
     header = (
-        f"Week {week_num} "
-        f"({to_local(week_start).strftime('%b %d')} - {to_local(week_end).strftime('%b %d')})"
+        f"Week {week_start_date.isocalendar()[1]} "
+        f"({week_start_date.strftime('%b %d')} - {week_end_date.strftime('%b %d')})"
     )
     c.print(f"\n[bold]{header}[/bold]\n")
 
@@ -155,7 +168,6 @@ def render_weekly(rows: list[sqlite3.Row], colors: dict[str, str], week_start: d
     day_project: dict[int, dict[str, float]] = defaultdict(lambda: defaultdict(float))
     project_total: dict[str, float] = defaultdict(float)
 
-    week_start_date = to_local(week_start).date()
     for row in rows:
         for day, secs in split_session_by_day(row["start_ts"], row["end_ts"], row["duration_sec"]):
             day_offset = (day - week_start_date).days
@@ -174,7 +186,7 @@ def render_weekly(rows: list[sqlite3.Row], colors: dict[str, str], week_start: d
         for secs in day_dict.values()
     ]
     max_day_val = max(all_day_secs) if all_day_secs else 1
-    proj_col_w = max(len(p) for p in all_projects) + 2
+    proj_col_w = _name_width(all_projects)
 
     day_names = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"]
     for day_offset in range(7):
@@ -192,7 +204,7 @@ def render_weekly(rows: list[sqlite3.Row], colors: dict[str, str], week_start: d
             prefix = f"  {day_label}  " if first else "       "
             first = False
             label = Text(prefix)
-            label.append(f"{project:<{proj_col_w}}", style=color)
+            label.append(_pad(project, proj_col_w), style=color)
             label.append(f"  {dur:<10}  ")
             label.append_text(bar)
             c.print(label)
@@ -205,7 +217,7 @@ def render_weekly(rows: list[sqlite3.Row], colors: dict[str, str], week_start: d
         color = get_project_color(project, colors)
         bar = make_bar(secs, max_proj_val, color)
         dur = fmt_duration(secs)
-        label = Text(f"  {project:<{proj_col_w}}", style=color)
+        label = Text(f"  {_pad(project, proj_col_w)}", style=color)
         line = Text()
         line.append_text(label)
         line.append(f"  {dur:<10}  ")
@@ -222,15 +234,16 @@ def render_monthly(rows: list[sqlite3.Row], colors: dict[str, str], month_start:
     month_label = local_month_start.strftime("%B %Y")
     c.print(f"\n[bold]{month_label}[/bold]\n")
 
-    # week_num -> project -> secs
-    week_project: dict[int, dict[str, float]] = defaultdict(lambda: defaultdict(float))
+    # (iso year, iso week) -> project -> secs. The year makes a December
+    # "week 1" sort after week 52, and a January week 52/53 before week 1.
+    week_project: dict[tuple[int, int], dict[str, float]] = defaultdict(lambda: defaultdict(float))
     project_total: dict[str, float] = defaultdict(float)
 
     for row in rows:
         for day, secs in split_session_by_day(row["start_ts"], row["end_ts"], row["duration_sec"]):
             if day.year == local_month_start.year and day.month == local_month_start.month:
-                week_num = day.isocalendar()[1]
-                week_project[week_num][row["project"]] += secs
+                iso = day.isocalendar()
+                week_project[(iso.year, iso.week)][row["project"]] += secs
                 project_total[row["project"]] += secs
 
     all_projects = sorted(project_total.keys())
@@ -244,20 +257,23 @@ def render_monthly(rows: list[sqlite3.Row], colors: dict[str, str], month_start:
         for secs in week_dict.values()
     ]
     max_week_val = max(all_week_secs) if all_week_secs else 1
-    proj_col_w = max(len(p) for p in all_projects) + 2
+    proj_col_w = _name_width(all_projects)
 
-    for week_num in sorted(week_project.keys()):
-        week_dict = week_project[week_num]
+    for week_key in sorted(week_project.keys()):
+        week_num = week_key[1]
+        week_dict = week_project[week_key]
+        # Padded so week 1 lines up with week 49.
+        week_prefix = f"  Week {week_num:<2}  "
         first = True
         for project in sorted(week_dict.keys(), key=lambda p: -week_dict[p]):
             secs = week_dict[project]
             color = get_project_color(project, colors)
             bar = make_bar(secs, max_week_val, color)
             dur = fmt_duration(secs)
-            prefix = f"  Week {week_num}  " if first else f"          "
+            prefix = week_prefix if first else " " * len(week_prefix)
             first = False
             label = Text(prefix)
-            label.append(f"{project:<{proj_col_w}}", style=color)
+            label.append(_pad(project, proj_col_w), style=color)
             label.append(f"  {dur:<10}  ")
             label.append_text(bar)
             c.print(label)
@@ -270,7 +286,7 @@ def render_monthly(rows: list[sqlite3.Row], colors: dict[str, str], month_start:
         color = get_project_color(project, colors)
         bar = make_bar(secs, max_proj_val, color)
         dur = fmt_duration(secs)
-        label = Text(f"  {project:<{proj_col_w}}", style=color)
+        label = Text(f"  {_pad(project, proj_col_w)}", style=color)
         line = Text()
         line.append_text(label)
         line.append(f"  {dur:<10}  ")

@@ -139,7 +139,7 @@ def interactive_report(initial_period: str = "day", project_filter: str | None =
         con = Console()
         colors = load_colors()
         start_utc, end_utc, ref_date = _get_range_for_period(initial_period, 0)
-        rows = db.get_sessions_in_range(start_utc, end_utc)
+        rows = db.get_sessions_overlapping_range(start_utc, end_utc)
         if project_filter:
             rows = [r for r in rows if r["project"] == project_filter]
         if initial_period == "day":
