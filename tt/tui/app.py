@@ -69,7 +69,9 @@ class TimeTrackerApp(App):
         db.init_db()
 
     def on_mount(self) -> None:
-        self.set_timer(0.1, lambda: self.query_one("#timers-panel").focus())
+        # Focus right away: a delayed focus took it back from keys typed
+        # during the first tenth of a second.
+        self.query_one("#timers-panel").focus()
         # The panels carry on with what config.toml gives up, so say once
         # that a hand edit broke it rather than lose colors without a word.
         problem = config_problem()

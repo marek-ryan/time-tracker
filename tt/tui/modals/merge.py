@@ -59,7 +59,9 @@ class MergeModal(FormModal, SessionListModal):
 
     def action_scroll_list(self, step: int) -> None:
         fields = self.query_one(".form-fields", VerticalScroll)
-        fields.scroll_relative(y=step, animate=False)
+        # From the target, not the current offset, so a key pressed while
+        # an earlier scroll is still moving is not lost.
+        fields.scroll_to(y=fields.scroll_target_y + step, animate=False)
 
     def _update_mode_label(self) -> None:
         # Only the mode in force is bold; t switches to the dim one.
