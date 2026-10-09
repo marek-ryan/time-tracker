@@ -1,5 +1,3 @@
-import asyncio
-
 from textual.widgets import Input
 
 from tt.tui.app import TimeTrackerApp
@@ -28,6 +26,7 @@ from tt.tui.panels.log import LogPanel
 from tt.tui.panels.projects import ProjectsPanel
 from tt.tui.panels.report import ReportPanel
 from tt.tui.panels.timers import TimersPanel
+from tui_helpers import drive, focused_id, until
 
 # Textual's key names against the way the sheet writes them.
 PRETTY = {
@@ -258,89 +257,96 @@ def test_the_count_follows_the_filter():
     assert total > binding_count("merge")
 
 
-def test_the_columns_fit_the_screen_at_normal_sizes():
-    async def drive() -> None:
-        for width, height in ((200, 48), (160, 44), (138, 40)):
-            app = TimeTrackerApp()
-            async with app.run_test(size=(width, height)) as pilot:
-                await pilot.pause()
-                await pilot.press("question_mark")
-                await pilot.pause()
-                for column in app.screen.query(".help-col"):
-                    assert column.virtual_size.height <= column.size.height, (
-                        f"a column overflows at {width}x{height}"
-                    )
+def fitted(screen) -> bool:
+    """Whether the sheet has cards and each is wrapped to the width it ended up with."""
+    cards = screen.query(Card)
+    return bool(cards) and all(
+        c.content_size.width and str(c.content) == card(c.entries, max(8, c.content_size.width))
+        for c in cards
+    )
 
-    asyncio.run(drive())
+
+async def open_sheet(pilot) -> None:
+    """Press ? and wait for the sheet to be drawn and its search box focused."""
+    await pilot.press("question_mark")
+    await until(pilot, lambda: focused_id(pilot.app) == "help-search", "? did not open the sheet")
+    # The cards are in by then, but each wraps itself again once it knows its width.
+    await until(pilot, lambda: fitted(pilot.app.screen), "the cards never fitted their columns")
+
+
+def columns_fit(screen) -> bool:
+    """Whether every column is laid out and holds its cards without scrolling."""
+    return all(0 < column.virtual_size.height <= column.size.height for column in screen.query(".help-col"))
+
+
+def test_the_columns_fit_the_screen_at_normal_sizes():
+    for size in ((200, 48), (160, 44), (138, 40)):
+        async def steps(pilot):
+            await open_sheet(pilot)
+            await until(pilot, lambda: columns_fit(pilot.app.screen), f"a column overflows at {size[0]}x{size[1]}")
+
+        drive(size, steps)
 
 
 def test_the_cheat_sheet_lays_out_as_cards():
-    async def drive() -> None:
-        app = TimeTrackerApp()
-        async with app.run_test(size=(200, 48)) as pilot:
-            await pilot.pause()
-            await pilot.press("question_mark")
-            await pilot.pause()
-            screen = app.screen
-            assert len(screen.query(".help-col")) == 4
-            cards = screen.query(Card)
-            assert len(cards) == len(SECTIONS)
-            assert {c.border_title for c in cards} == {t for t, _ in SECTIONS}
-            # Nothing is hidden behind a scrollbar at this size.
-            for column in screen.query(".help-col"):
-                assert column.virtual_size.height <= column.size.height
+    async def steps(pilot):
+        await open_sheet(pilot)
+        screen = pilot.app.screen
+        assert len(screen.query(".help-col")) == 4
+        cards = screen.query(Card)
+        assert len(cards) == len(SECTIONS)
+        assert {c.border_title for c in cards} == {t for t, _ in SECTIONS}
+        # Nothing is hidden behind a scrollbar at this size.
+        await until(pilot, lambda: columns_fit(screen), "a column overflows")
 
-            screen.query_one("#help-search", Input).value = "kerfuffle"
-            await pilot.pause()
-            assert not screen.query(Card)
-            assert screen.query("#help-empty")
+        screen.query_one("#help-search", Input).value = "kerfuffle"
+        await until(pilot, lambda: not screen.query(Card) and screen.query("#help-empty"), "the cards stayed")
 
-    asyncio.run(drive())
+    drive((200, 48), steps)
 
 
 def test_the_cheat_sheet_opens_filters_and_closes():
-    async def drive() -> None:
-        app = TimeTrackerApp()
-        async with app.run_test(size=(200, 48)) as pilot:
-            await pilot.pause()
-            await pilot.press("question_mark")
-            await pilot.pause()
-            assert isinstance(app.screen, HelpModal)
+    async def steps(pilot):
+        app = pilot.app
+        await open_sheet(pilot)
+        assert isinstance(app.screen, HelpModal)
+        search = app.screen.query_one("#help-search", Input)
 
-            def shown() -> str:
-                return " ".join(
-                    str(c.content) for c in app.screen.query(Card)
-                )
-
-            assert "jump to the newest row" in shown()
-
-            await pilot.press("p")
-            await pilot.pause()
-            assert app.screen.query_one("#help-search", Input).value == "p"
-            assert "pause; the elapsed time is kept" in shown()
-            assert "jump to the newest row" not in shown()
-
-            await pilot.press("a", "u", "s", "e")
-            await pilot.pause()
-            assert "pause; the elapsed time is kept" in shown()
-            # "paused rows resume" carries the word too.
-            assert "2 of" in str(
-                app.screen.query_one("#help-count").content
+        def shown() -> str:
+            return " ".join(
+                str(c.content) for c in app.screen.query(Card)
             )
 
-            # The search box owns every printable key while it has
-            # focus, so ? does not stack a second sheet and q does not
-            # quit out from under it.
-            await pilot.press("question_mark", "q")
-            await pilot.pause()
-            assert len(app.screen_stack) == 2
-            assert app.is_running
+        assert "jump to the newest row" in shown()
 
-            await pilot.press("escape")
-            await pilot.pause()
-            assert not isinstance(app.screen, HelpModal)
+        await pilot.press("p")
+        await until(
+            pilot, lambda: fitted(app.screen) and "pause; the elapsed time is kept" in shown()
+            and "jump to the newest row" not in shown(),
+            "p did not filter the sheet",
+        )
+        assert search.value == "p"
 
-    asyncio.run(drive())
+        await pilot.press("a", "u", "s", "e")
+        # "paused rows resume" carries the word too.
+        await until(
+            pilot, lambda: "2 of" in str(app.screen.query_one("#help-count").content)
+            and fitted(app.screen) and "pause; the elapsed time is kept" in shown(),
+            "pause did not narrow the sheet to two bindings",
+        )
+
+        # The search box owns every printable key while it has
+        # focus, so ? does not stack a second sheet and q does not
+        # quit out from under it.
+        await pilot.press("question_mark", "q")
+        await until(pilot, lambda: search.value == "pause?q", "? and q never reached the search box")
+        assert len(app.screen_stack) == 2
+        assert app.is_running
+
+        await pilot.press("escape")
+        await until(pilot, lambda: not isinstance(app.screen, HelpModal), "Esc did not close the sheet")
+
+    drive((200, 48), steps)
 
 
 def test_a_bracket_in_the_query_does_not_break_the_markup():

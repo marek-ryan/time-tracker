@@ -13,7 +13,18 @@ from tt.tui.panels.log import LogPanel
 from tt.tui.panels.projects import ProjectsPanel
 from tt.tui.panels.report import ReportPanel
 from tt.tui.panels.timers import TimersPanel
-from tui_helpers import active, add, drive, on_screen, screen_text, start_timer, type_text
+from tui_helpers import (
+    active,
+    add,
+    drive,
+    focused_id,
+    on_screen,
+    press,
+    screen_text,
+    search_log,
+    start_timer,
+    until,
+)
 
 
 def seed() -> None:
@@ -24,9 +35,10 @@ def seed() -> None:
 
 async def select_project(pilot, name: str) -> None:
     projects = pilot.app.query_one(ProjectsPanel)
-    await pilot.press("2")
-    while projects._get_selected_project() != name:
-        await pilot.press("j")
+    await press(pilot, "2")
+    moves = [p["project"] for p in projects._projects].index(name)
+    await pilot.press(*["j"] * moves)
+    await until(pilot, lambda: projects._get_selected_project() == name, f"j did not reach {name}")
 
 
 # ── One filter for every panel ────────────────────────────────────────────
@@ -38,14 +50,14 @@ def test_esc_in_the_log_clears_the_filter_everywhere():
     async def steps(pilot):
         await select_project(pilot, "alpha")
         await pilot.press("enter")
-        await pilot.pause()
-        assert "Filter: alpha" in screen_text(pilot.app)
-        await pilot.press("4", "escape")
-        await pilot.pause()
-        text = screen_text(pilot.app)
-        assert "Filter:" not in text
-        assert "[4]-Log ─" in text
-        assert " * " not in text
+        await until(pilot, lambda: "Filter: alpha" in screen_text(pilot.app))
+        await press(pilot, "4", "escape")
+
+        def cleared() -> bool:
+            text = screen_text(pilot.app)
+            return "Filter:" not in text and "[4]-Log ─" in text and " * " not in text
+
+        await until(pilot, cleared, "the filter is still on somewhere")
 
     drive((120, 40), steps)
 
@@ -57,14 +69,15 @@ def test_the_filter_follows_a_renamed_project():
     async def steps(pilot):
         await select_project(pilot, "gamma")
         await pilot.press("enter", "r")
-        await pilot.pause()
+        await until(pilot, lambda: focused_id(pilot.app) == "new-name-input")
         pilot.app.screen.query_one("#new-name-input", Input).value = "omega"
         await pilot.press("enter")
-        await pilot.pause()
-        text = screen_text(pilot.app)
-        assert "Filter: omega" in text
-        assert "[4]-Log · omega" in text
-        assert "Filter: gamma" not in text
+
+        def renamed() -> bool:
+            text = screen_text(pilot.app)
+            return "Filter: omega" in text and "[4]-Log · omega" in text and "Filter: gamma" not in text
+
+        await until(pilot, renamed, "the filter did not follow the rename")
 
     drive((120, 40), steps)
 
@@ -76,10 +89,13 @@ def test_the_projects_cursor_stays_in_view():
         add(f"p{i:02d}", -1, "09:00", f"09:{30 + i:02d}")
 
     async def steps(pilot):
-        await pilot.press("2", *["j"] * 15)
-        await pilot.pause()
-        selected = pilot.app.query_one(ProjectsPanel)._get_selected_project()
-        assert f"▸ {selected}" in screen_text(pilot.app)
+        projects = pilot.app.query_one(ProjectsPanel)
+        await press(pilot, "2", *["j"] * 15)
+        await until(
+            pilot, lambda: projects._selected_idx == 15
+            and f"▸ {projects._get_selected_project()}" in screen_text(pilot.app),
+            "the cursor is out of view",
+        )
 
     drive((80, 24), steps)
 
@@ -91,13 +107,11 @@ def test_each_timer_takes_one_line_and_the_selected_one_is_in_view():
         start_timer(f"proj{i}", 30 - i, f"note number {i} which is fairly long")
 
     async def steps(pilot):
-        text = screen_text(pilot.app)
-        assert all(f"proj{i}" in text for i in range(6))
-        await pilot.press("1", *["j"] * 7)
-        await pilot.pause()
-        assert "▸ proj7" in screen_text(pilot.app)
+        await until(pilot, lambda: all(f"proj{i}" in screen_text(pilot.app) for i in range(6)))
+        await press(pilot, "1", *["j"] * 7)
+        await until(pilot, lambda: "▸ proj7" in screen_text(pilot.app), "the selected timer is out of view")
         await pilot.press("x")
-        await pilot.pause()
+        await until(pilot, lambda: len(active()) == 7, "x did not stop a timer")
 
     drive((120, 40), steps)
     assert sorted(t["project"] for t in active()) == [f"proj{i}" for i in range(7)]
@@ -112,14 +126,12 @@ def test_a_panel_key_leaves_fullscreen_instead_of_focusing_a_hidden_panel():
 
     async def steps(pilot):
         app = pilot.app
-        await pilot.press("3", "f", "4")
-        await pilot.pause()
+        await press(pilot, "3", "f", "4")
         log = app.query_one(LogPanel)
-        assert on_screen(app, log) and on_screen(app, app.query_one(TimersPanel))
+        await until(pilot, lambda: on_screen(app, log) and on_screen(app, app.query_one(TimersPanel)))
         current = log._get_current_session()
         await pilot.press("d")
-        await pilot.pause()
-        assert isinstance(app.screen, DeleteConfirmModal)
+        await until(pilot, lambda: isinstance(app.screen, DeleteConfirmModal))
         assert app.screen._sessions[0]["id"] == current["id"]
 
     drive((120, 40), steps)
@@ -131,14 +143,18 @@ def test_fullscreen_log_then_report_shows_the_report():
 
     async def steps(pilot):
         app = pilot.app
-        await pilot.press("4", "f", "3", "f")
-        await pilot.pause()
-        assert on_screen(app, app.query_one(ReportPanel))
-        assert not app.query_one(LogPanel).display or not on_screen(app, app.query_one(LogPanel))
-        assert "Grand total" in screen_text(app)
+        report, log = app.query_one(ReportPanel), app.query_one(LogPanel)
+        await press(pilot, "4", "f", "3", "f")
+        await until(
+            pilot, lambda: on_screen(app, report) and not (log.display and on_screen(app, log))
+            and "Grand total" in screen_text(app),
+            "the report is not shown alone",
+        )
         await pilot.press("f")
-        await pilot.pause()
-        assert all(on_screen(app, app.query_one(panel)) for panel in (TimersPanel, ReportPanel, LogPanel))
+        await until(
+            pilot, lambda: all(on_screen(app, app.query_one(panel)) for panel in (TimersPanel, ReportPanel, LogPanel)),
+            "f did not bring the panels back",
+        )
 
     drive((120, 40), steps)
 
@@ -148,6 +164,10 @@ def test_fullscreen_log_then_report_shows_the_report():
 WRAPPED_BAR = re.compile(r"│ █")
 
 
+def longest_bar(app) -> int:
+    return max((len(run) for run in re.findall("█+", screen_text(app))), default=0)
+
+
 def test_report_bars_fit_the_side_panel_and_use_the_fullscreen_width():
     # The report was drawn 32 columns wide whatever the panel, so every bar
     # wrapped onto a line of its own, fullscreen included.
@@ -155,14 +175,14 @@ def test_report_bars_fit_the_side_panel_and_use_the_fullscreen_width():
 
     async def steps(pilot):
         app = pilot.app
+        report = app.query_one(ReportPanel)
         # No room beside the labels: the bars sit under them, as wide as fits.
-        width = app.query_one(ReportPanel).scrollable_content_region.width
-        assert max(len(run) for run in re.findall("█+", screen_text(app))) == min(width, BAR_MAX_WIDTH)
-        await pilot.press("3", "f")
-        await pilot.pause()
-        text = screen_text(app)
-        assert not WRAPPED_BAR.search(text)
-        assert max(len(run) for run in re.findall("█+", text)) == BAR_MAX_WIDTH
+        await until(pilot, lambda: 0 < longest_bar(app) == min(report.scrollable_content_region.width, BAR_MAX_WIDTH))
+        await press(pilot, "3", "f")
+        await until(
+            pilot, lambda: longest_bar(app) == BAR_MAX_WIDTH and not WRAPPED_BAR.search(screen_text(app)),
+            "the bars do not use the fullscreen width",
+        )
 
     drive((120, 40), steps)
 
@@ -172,11 +192,13 @@ def test_the_log_shows_times_at_80_columns():
     add("alpha", -1, "09:00", "10:30", "morning work")
 
     async def steps(pilot):
-        await pilot.press("4")
-        await pilot.pause()
-        rows = [line for line in screen_text(pilot.app).splitlines() if "alpha" in line and "09:00" in line]
-        assert rows, "the start time is off the right edge"
-        assert "10:30" in rows[0] and "1h 30m" in rows[0]
+        await press(pilot, "4")
+
+        def row() -> str:
+            rows = [line for line in screen_text(pilot.app).splitlines() if "alpha" in line and "09:00" in line]
+            return rows[0] if rows else ""
+
+        await until(pilot, lambda: "10:30" in row() and "1h 30m" in row(), "the times are off the right edge")
 
     drive((80, 24), steps)
 
@@ -186,14 +208,16 @@ def test_the_log_filter_still_works_after_switching_columns():
     add("beta", -1, "11:00", "12:00", "review")
 
     async def steps(pilot):
-        await pilot.press("4", "slash")
-        await type_text(pilot, "review")
-        await pilot.press("enter")
-        await pilot.pause()
-        await pilot.resize_terminal(80, 24)
-        await pilot.pause()
         log = pilot.app.query_one(LogPanel)
-        assert [sid for sid in log._session_ids if sid] == [db.get_session_by_row(1)["id"]]
+        review = [db.get_session_by_row(1)["id"]]
+        await search_log(pilot, "review")
+        await pilot.press("enter")
+        await until(pilot, lambda: [sid for sid in log._session_ids if sid] == review, "the filter did not apply")
+        await pilot.resize_terminal(80, 24)
+        await until(
+            pilot, lambda: log._compact and [sid for sid in log._session_ids if sid] == review,
+            "the filter was lost with the columns",
+        )
 
     drive((120, 40), steps)
 
@@ -207,13 +231,14 @@ def test_timer_and_project_lines_keep_their_times_at_80_columns():
     start_timer("a-very-long-project-name-for-testing", 2)
 
     async def steps(pilot):
-        await pilot.pause()
-        text = screen_text(pilot.app)
         # Only the names give way.
-        assert re.search(r"▸ client-acme-\S*  00:0[56]:\d\d", text), text
-        assert re.search(r"a-very-long-\S*…  00:0[23]:\d\d", text), text
-        assert re.search(r"client-acme-\S* +1h 30m", text), text
-        assert re.search(r"a-very-long-\S*… +45m 00s", text), text
+        patterns = [
+            r"▸ client-acme-\S*  00:0[56]:\d\d",
+            r"a-very-long-\S*…  00:0[23]:\d\d",
+            r"client-acme-\S* +1h 30m",
+            r"a-very-long-\S*… +45m 00s",
+        ]
+        await until(pilot, lambda: all(re.search(p, screen_text(pilot.app)) for p in patterns), "a time was cut")
 
     drive((80, 24), steps)
 
@@ -225,10 +250,12 @@ def test_side_report_keeps_each_name_beside_its_duration():
     add("Admin", 0, "09:00", "09:45")
 
     async def steps(pilot):
-        await pilot.pause()
-        lines = screen_text(pilot.app).splitlines()
-        assert any("Admin" in line and "45m 00s" in line for line in lines), "\n".join(lines)
-        assert not any(re.match(r"│ +\d+s +│", line) for line in lines)
+        def beside() -> bool:
+            lines = screen_text(pilot.app).splitlines()
+            return any("Admin" in line and "45m 00s" in line for line in lines) and not any(
+                re.match(r"│ +\d+s +│", line) for line in lines)
+
+        await until(pilot, beside, "a duration wrapped away from its name")
 
     drive((100, 30), steps)
 
@@ -240,12 +267,11 @@ def test_the_log_keeps_row_numbers_and_names_at_100_columns():
 
     async def steps(pilot):
         app = pilot.app
-        await pilot.press("4")
-        await pilot.pause()
+        await press(pilot, "4")
+        await until(pilot, lambda: re.search(r"│ +1 +\w{3} \d\d +Data pipeline +09:00", screen_text(app)))
         keys = [c.key.value for c in app.query_one(LogPanel).query_one(DataTable).columns.values()]
         assert keys[:3] == ["mark", "num", "date"]
-        assert re.search(r"│ +1 +\w{3} \d\d +Data pipeline +09:00", screen_text(app))
-        assert table_fits(app)
+        await until(pilot, lambda: table_fits(app), "the log scrolls sideways")
 
     drive((100, 30), steps)
 
@@ -255,11 +281,11 @@ def test_control_characters_in_a_note_never_reach_the_terminal():
 
     async def steps(pilot):
         app = pilot.app
-        await pilot.press("4")
-        await pilot.pause()
-        bar = app.query_one("#log-detail-bar").render()
+        await press(pilot, "4")
+        detail = app.query_one("#log-detail-bar")
+        await until(pilot, lambda: "red\ufffd[31mtext" in detail.render().plain)
+        bar = detail.render()
         assert "\x1b" not in bar.plain and "\x07" not in bar.plain
-        assert "red\ufffd[31mtext" in bar.plain
 
     drive((120, 40), steps)
 
@@ -267,6 +293,9 @@ def test_control_characters_in_a_note_never_reach_the_terminal():
 def test_a_poll_that_finds_nothing_new_leaves_the_log_alone(monkeypatch):
     # Every poll, and every key typed after /, rebuilt the whole table.
     seed()
+    # Typing must beat the redraw delay for the word to cost one rebuild,
+    # and a slow machine can take longer than 0.15 s between keys.
+    monkeypatch.setattr("tt.tui.panels.log._SEARCH_DELAY", 1.0)
 
     async def steps(pilot):
         app = pilot.app
@@ -281,11 +310,9 @@ def test_a_poll_that_finds_nothing_new_leaves_the_log_alone(monkeypatch):
         add("delta", -1, "17:00", "18:00")
         log.refresh_data()
         assert rebuilds == [1]
-        await pilot.press("4", "slash")
-        await type_text(pilot, "review")
-        await pilot.pause(0.4)
+        await search_log(pilot, "review")
+        await until(pilot, lambda: len([sid for sid in log._session_ids if sid]) == 1, "the filter did not apply")
         assert rebuilds == [1, 1]
-        assert len([sid for sid in log._session_ids if sid]) == 1
 
     drive((120, 40), steps)
 
@@ -303,15 +330,13 @@ def test_the_log_shows_no_sliver_of_a_note_and_never_scrolls_sideways():
 
     async def steps(pilot):
         app = pilot.app
-        await pilot.press("4")
-        await pilot.pause()
-        keys = [c.key.value for c in app.query_one(LogPanel).query_one(DataTable).columns.values()]
+        log = app.query_one(LogPanel)
+        await press(pilot, "4")
+        await until(pilot, lambda: log._compact and table_fits(app), "the log scrolls sideways")
+        keys = [c.key.value for c in log.query_one(DataTable).columns.values()]
         assert "note" not in keys
-        assert table_fits(app)
         await pilot.resize_terminal(120, 40)
-        await pilot.pause()
-        assert table_fits(app)
-        assert "morning wo" in screen_text(app)
+        await until(pilot, lambda: table_fits(app) and "morning wo" in screen_text(app), "no note column at 120x40")
 
     drive((80, 24), steps)
 
@@ -324,12 +349,11 @@ def test_the_log_numbers_rows_as_tt_log_does_while_filtered():
     add("alpha", -1, "11:00", "12:00")
 
     async def steps(pilot):
-        await pilot.press("4", "slash")
-        await type_text(pilot, "beta")
-        await pilot.press("enter")
-        await pilot.pause()
         log = pilot.app.query_one(LogPanel)
         table = log.query_one(DataTable)
+        await search_log(pilot, "beta")
+        await pilot.press("enter")
+        await until(pilot, lambda: len([sid for sid in log._session_ids if sid]) == 1, "the filter did not apply")
         (sid,) = [sid for sid in log._session_ids if sid]
         assert str(table.get_cell(str(sid), "num")) == str(db.get_row_number(sid)) == "2"
 
@@ -341,7 +365,7 @@ def test_the_color_picker_offers_thirteen_different_colors():
     # in one pink, so the picker had six distinct colors.
     async def steps(pilot):
         pilot.app.push_screen(ColorPickerModal("x"))
-        await pilot.pause()
+        await until(pilot, lambda: all(name.replace("_", " ") in screen_text(pilot.app) for name in NAMED_COLORS))
         svg = pilot.app.export_screenshot()
         fills = dict(re.findall(r"\.(terminal-[\w-]+) \{ fill: (#[0-9a-f]+)", svg))
         shown = {
@@ -362,7 +386,7 @@ def test_a_config_that_doesnt_parse_is_named_at_startup(monkeypatch):
     monkeypatch.setattr(TimeTrackerApp, "notify", lambda self, message, **_: notes.append(message))
 
     async def steps(pilot):
-        await pilot.pause()
+        await until(pilot, lambda: notes, "nothing was said about config.toml")
 
     drive((120, 40), steps)
     assert any("isn't valid TOML" in m and "line 1" in m for m in notes), notes
@@ -374,7 +398,7 @@ def test_the_app_starts_on_an_empty_data_dir(tmp_path, monkeypatch):
 
     async def steps(pilot):
         assert pilot.app.is_running
-        assert "No active timers" in screen_text(pilot.app)
+        await until(pilot, lambda: "No active timers" in screen_text(pilot.app))
 
     drive((120, 40), steps)
     assert db.get_all_active() == []

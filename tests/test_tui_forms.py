@@ -11,13 +11,18 @@ from tt.tui.modals.edit_active import EditActiveModal
 from tui_helpers import (
     active,
     add,
+    dialog_closed,
     drive,
+    focused_id,
+    form_ready,
     local,
     on_screen,
+    press,
     screen_text,
     sessions,
     start_timer,
     type_text,
+    until,
     widget_text,
 )
 
@@ -48,17 +53,14 @@ def test_the_arrows_walk_the_whole_project_list(keys):
     listed = db.get_projects()
 
     async def steps(pilot):
-        await pilot.press(*keys)
-        await pilot.pause()
-        picked = []
-        for _ in range(3):
+        await press(pilot, *keys)
+        await form_ready(pilot)
+        field = pilot.app.screen.query_one("#project-input", Input)
+        for expected in listed[:3]:
             await pilot.press("down")
-            await pilot.pause()
-            picked.append(pilot.app.screen.query_one("#project-input", Input).value)
-        assert picked == listed[:3]
+            await until(pilot, lambda: field.value == expected, f"down did not pick {expected}")
         await pilot.press("up")
-        await pilot.pause()
-        assert pilot.app.screen.query_one("#project-input", Input).value == listed[1]
+        await until(pilot, lambda: field.value == listed[1], f"up did not pick {listed[1]}")
 
     drive((120, 40), steps)
 
@@ -72,11 +74,10 @@ def test_the_evening_half_of_an_overnight_session_can_be_edited():
 
     async def steps(pilot):
         pilot.app.push_screen(EditSessionModal(evening))
-        await pilot.pause()
+        await form_ready(pilot)
         await fill(pilot, note="overnight, edited")
         await pilot.press("enter")
-        await pilot.pause()
-        assert not isinstance(pilot.app.screen, EditSessionModal), screen_text(pilot.app)
+        await dialog_closed(pilot)
 
     drive((120, 40), steps)
     saved = db.get_session_by_id(evening["id"])
@@ -89,10 +90,13 @@ def test_an_end_of_midnight_closes_the_day():
 
     async def steps(pilot):
         await pilot.press("a")
+        await form_ready(pilot)
         await fill(pilot, project="late", date=day.isoformat(), start="22:00", end="00:00")
-        assert "= 2h 00m" in screen_text(pilot.app)
-        await pilot.press("tab", "tab", "tab", "tab", "enter")
-        await pilot.pause()
+        await until(pilot, lambda: "= 2h 00m" in screen_text(pilot.app))
+        await pilot.press("tab", "tab", "tab", "tab")
+        await until(pilot, lambda: focused_id(pilot.app) == "note-input", "four tabs did not reach the note")
+        await pilot.press("enter")
+        await dialog_closed(pilot)
 
     drive((120, 40), steps)
     (row,) = [s for s in sessions() if s["project"] == "late"]
@@ -108,13 +112,14 @@ def test_add_on_the_autumn_clock_change_stores_the_typed_time(local_tz):
     # hour out from the winter clock the rest of that day runs on.
     async def steps(pilot):
         await pilot.press("a")
+        await form_ready(pilot)
         await fill(pilot, project="dst", date="2026-10-25", start="00:30", end="03:00")
         # 01:00 to 02:00 happens twice that night.
-        assert "= 3h 30m" in screen_text(pilot.app)
+        await until(pilot, lambda: "= 3h 30m" in screen_text(pilot.app))
         await fill(pilot, start="09:00", end="17:00")
         pilot.app.screen.query_one("#note-input", Input).focus()
         await pilot.press("enter")
-        await pilot.pause()
+        await dialog_closed(pilot)
 
     drive((120, 40), steps)
     (row,) = [s for s in sessions() if s["project"] == "dst"]
@@ -130,10 +135,10 @@ def test_edit_on_the_autumn_clock_change_keeps_the_typed_time(local_tz):
     async def steps(pilot):
         for typed in ("10:00", "11:00"):
             pilot.app.push_screen(EditSessionModal(db.get_session_by_id(sid)))
-            await pilot.pause()
+            await form_ready(pilot)
             await fill(pilot, start=typed)
             await pilot.press("enter")
-            await pilot.pause()
+            await dialog_closed(pilot)
             row = db.get_session_by_id(sid)
             assert datetime.fromisoformat(row["start_ts"]).astimezone().strftime("%H:%M") == typed
 
@@ -145,11 +150,11 @@ def test_a_time_the_clocks_skip_is_refused(local_tz):
     # 01:30 on 2026-03-29 never happens in the UK: clocks go from 01:00 to 02:00.
     async def steps(pilot):
         await pilot.press("a")
+        await form_ready(pilot)
         await fill(pilot, project="dst", date="2026-03-29", start="01:30", end="03:00")
         pilot.app.screen.query_one("#note-input", Input).focus()
         await pilot.press("enter")
-        await pilot.pause()
-        assert "does not exist" in screen_text(pilot.app)
+        await until(pilot, lambda: "does not exist" in screen_text(pilot.app))
 
     drive((120, 40), steps)
     assert not sessions()
@@ -169,15 +174,15 @@ def test_every_field_and_the_error_line_can_be_seen(size, keys, name):
 
     async def steps(pilot):
         app = pilot.app
-        await pilot.press(*keys)
-        await pilot.pause()
-        screen = app.screen
-        for widget in screen.query("#modal-hint"):
-            assert on_screen(app, widget), f"{name} at {size}: #{widget.id} is cut off"
-        inputs = list(screen.query(Input))
-        for _ in inputs:
-            await pilot.pause()
-            assert on_screen(app, app.focused), f"{name} at {size}: #{app.focused.id} is out of view"
+        await press(pilot, *keys)
+        await form_ready(pilot)
+        hint = app.screen.query_one("#modal-hint")
+        await until(pilot, lambda: on_screen(app, hint), f"{name} at {size}: #modal-hint is cut off")
+        for field in app.screen.query(Input):
+            await until(
+                pilot, lambda: app.focused is field and on_screen(app, field),
+                f"{name} at {size}: #{field.id} is out of view",
+            )
             await pilot.press("tab")
 
     drive(size, steps)
@@ -191,14 +196,14 @@ def test_the_edit_dialogs_open_with_every_field_in_view(keys, name):
 
     async def steps(pilot):
         app = pilot.app
-        await pilot.press(*keys)
-        await pilot.pause()
+        await press(pilot, *keys)
+        await form_ready(pilot)
         for widget in app.screen.query("Input, #modal-hint"):
-            assert on_screen(app, widget), f"{name}: #{widget.id} is out of view"
+            await until(pilot, lambda: on_screen(app, widget), f"{name}: #{widget.id} is out of view")
         # The list comes back as soon as the project is changed.
         await pilot.press("down")
-        await pilot.pause()
-        assert on_screen(app, app.screen.query_one("#project-list"))
+        projects = app.screen.query_one("#project-list")
+        await until(pilot, lambda: on_screen(app, projects), "the project list did not come back")
 
     drive((80, 24), steps)
 
@@ -212,13 +217,15 @@ def test_a_long_error_wraps_instead_of_being_cut(local_tz, size):
     async def steps(pilot):
         app = pilot.app
         await pilot.press("a")
+        await form_ready(pilot)
         await fill(pilot, project="x", date="2026-03-29", start="01:30", end="03:00")
         app.screen.query_one("#note-input", Input).focus()
         await pilot.press("enter")
-        await pilot.pause()
         label = app.screen.query_one("#error-label")
-        assert on_screen(app, label)
-        assert "01:30 does not exist on 2026-03-29, the clocks skip it" in widget_text(app, label)
+        await until(
+            pilot, lambda: on_screen(app, label)
+            and "01:30 does not exist on 2026-03-29, the clocks skip it" in widget_text(app, label),
+        )
 
     drive(size, steps)
 
@@ -234,12 +241,12 @@ def test_the_overlap_prompt_always_says_how_to_save():
     async def steps(pilot):
         app = pilot.app
         await pilot.press("a")
+        await form_ready(pilot)
         await fill(pilot, project="beta", date=day, start="08:00", end="14:00")
         app.screen.query_one("#note-input", Input).focus()
         await pilot.press("enter")
-        await pilot.pause()
-        shown = widget_text(app, app.screen.query_one("#error-label"))
-        assert "09:00–09:30 and 3 more. Enter again to save." in shown
+        label = app.screen.query_one("#error-label")
+        await until(pilot, lambda: "09:00–09:30 and 3 more. Enter again to save." in widget_text(app, label))
 
     drive((80, 24), steps)
 
@@ -250,10 +257,10 @@ def test_at_120x40_nothing_needs_scrolling(keys, name):
 
     async def steps(pilot):
         app = pilot.app
-        await pilot.press(*keys)
-        await pilot.pause()
+        await press(pilot, *keys)
+        await form_ready(pilot)
         for widget in app.screen.query("Input, #modal-hint"):
-            assert on_screen(app, widget), f"{name}: #{widget.id} is cut off"
+            await until(pilot, lambda: on_screen(app, widget), f"{name}: #{widget.id} is cut off")
 
     drive((120, 40), steps)
 
@@ -263,11 +270,11 @@ def test_a_failed_save_shows_its_error_on_a_small_screen():
 
     async def steps(pilot):
         await pilot.press("a")
+        await form_ready(pilot)
         await fill(pilot, project="x", start="9")
         pilot.app.screen.query_one("#note-input", Input).focus()
         await pilot.press("enter")
-        await pilot.pause()
-        assert "Invalid start time" in screen_text(pilot.app)
+        await until(pilot, lambda: "Invalid start time" in screen_text(pilot.app))
 
     drive((80, 24), steps)
     assert not [s for s in sessions() if s["project"] == "x"]
@@ -275,15 +282,25 @@ def test_a_failed_save_shows_its_error_on_a_small_screen():
 
 # ── Rows whose end reads earlier than their start ─────────────────────────
 
+async def append_to_note(pilot, text: str) -> None:
+    """Type at the end of the note and save with Enter."""
+    note = pilot.app.screen.query_one("#note-input", Input)
+    note.focus()
+    # Focus selects the whole note, and a key that got there before End
+    # typed over it.
+    await until(pilot, lambda: pilot.app.focused is note and note.selection == (0, len(note.value)))
+    await pilot.press("end")
+    await until(pilot, lambda: note.selection.is_empty and note.cursor_at_end, "End did not reach the end of the note")
+    await type_text(pilot, text)
+    await pilot.press("enter")
+    await dialog_closed(pilot)
+
+
 def _note_only_edit(row_id: int) -> None:
     async def steps(pilot):
         pilot.app.push_screen(EditSessionModal(db.get_session_by_id(row_id)))
-        await pilot.pause()
-        pilot.app.screen.query_one("#note-input", Input).focus()
-        await pilot.press("end")
-        await type_text(pilot, " home")
-        await pilot.press("enter")
-        await pilot.pause()
+        await form_ready(pilot)
+        await append_to_note(pilot, " home")
 
     drive((120, 40), steps)
 
@@ -327,12 +344,8 @@ def test_editing_only_the_note_keeps_the_seconds():
 
     async def steps(pilot):
         pilot.app.push_screen(EditSessionModal(before))
-        await pilot.pause()
-        pilot.app.screen.query_one("#note-input", Input).focus()
-        await pilot.press("end")
-        await type_text(pilot, " more")
-        await pilot.press("enter")
-        await pilot.pause()
+        await form_ready(pilot)
+        await append_to_note(pilot, " more")
 
     drive((120, 40), steps)
     after = db.get_session_by_id(sid)
@@ -347,10 +360,10 @@ def test_editing_only_a_timers_note_keeps_its_seconds():
 
     async def steps(pilot):
         pilot.app.push_screen(EditActiveModal(before))
-        await pilot.pause()
+        await form_ready(pilot)
         await fill(pilot, note="changed")
         await pilot.press("enter")
-        await pilot.pause()
+        await dialog_closed(pilot)
 
     drive((120, 40), steps)
     (after,) = active()
@@ -368,10 +381,10 @@ def test_the_edit_preview_shows_the_stored_length():
 
     async def steps(pilot):
         pilot.app.push_screen(EditSessionModal(db.get_session_by_id(sid)))
-        await pilot.pause()
-        assert "= 2h 40m" in screen_text(pilot.app)
+        await form_ready(pilot)
+        await until(pilot, lambda: "= 2h 40m" in screen_text(pilot.app))
         await fill(pilot, end="11:50")
-        assert "= 2h 47m" in screen_text(pilot.app)
+        await until(pilot, lambda: "= 2h 47m" in screen_text(pilot.app))
 
     drive((120, 40), steps)
 
@@ -382,13 +395,12 @@ def test_the_preview_has_room_for_its_messages_on_a_small_screen(local_tz):
 
     async def steps(pilot):
         await pilot.press("a")
+        await form_ready(pilot)
         await fill(pilot, project="x", date="2026-06-10", start="10:00", end="09:00")
         pilot.app.screen.query_one("#end-input", Input).focus()
-        await pilot.pause()
-        assert "end ≤ start" in screen_text(pilot.app)
+        await until(pilot, lambda: "end ≤ start" in screen_text(pilot.app))
         await fill(pilot, date="2026-03-29", start="01:30", end="03:00")
-        assert "no such time" in screen_text(pilot.app)
-        assert "09:00" not in screen_text(pilot.app)
+        await until(pilot, lambda: "no such time" in screen_text(pilot.app) and "09:00" not in screen_text(pilot.app))
 
     drive((80, 24), steps)
 
@@ -402,14 +414,14 @@ def test_add_warns_about_an_overlap_and_saves_on_a_second_enter():
 
     async def steps(pilot):
         await pilot.press("a")
+        await form_ready(pilot)
         await fill(pilot, project="beta", date=day, start="09:30", end="10:30")
         pilot.app.screen.query_one("#note-input", Input).focus()
         await pilot.press("enter")
-        await pilot.pause()
-        assert "Overlaps alpha 09:00–10:00. Enter again to save." in screen_text(pilot.app)
+        await until(pilot, lambda: "Overlaps alpha 09:00–10:00. Enter again to save." in screen_text(pilot.app))
         assert not [s for s in sessions() if s["project"] == "beta"]
         await pilot.press("enter")
-        await pilot.pause()
+        await dialog_closed(pilot)
 
     drive((120, 40), steps)
     assert [s["project"] for s in sessions()] == ["alpha", "beta"]
@@ -423,11 +435,11 @@ def test_add_warns_about_a_running_timer():
 
     async def steps(pilot):
         await pilot.press("a")
+        await form_ready(pilot)
         await fill(pilot, project="beta", date=today, start=start, end=now.strftime("%H:%M"))
         pilot.app.screen.query_one("#note-input", Input).focus()
         await pilot.press("enter")
-        await pilot.pause()
-        assert "Overlaps the alpha timer. Enter again to save." in screen_text(pilot.app)
+        await until(pilot, lambda: "Overlaps the alpha timer. Enter again to save." in screen_text(pilot.app))
 
     if now.hour == 0 and now.minute < 15:
         pytest.skip("the ten minutes before now would start yesterday")
@@ -441,11 +453,10 @@ def test_edit_warns_when_the_times_move_onto_another_session():
 
     async def steps(pilot):
         pilot.app.push_screen(EditSessionModal(db.get_session_by_id(sid)))
-        await pilot.pause()
+        await form_ready(pilot)
         await fill(pilot, start="09:30")
         await pilot.press("enter")
-        await pilot.pause()
-        assert "Overlaps alpha 09:00–10:00" in screen_text(pilot.app)
+        await until(pilot, lambda: "Overlaps alpha 09:00–10:00" in screen_text(pilot.app))
         assert isinstance(pilot.app.screen, EditSessionModal)
 
     drive((120, 40), steps)
@@ -468,18 +479,16 @@ def test_moving_a_timer_back_over_saved_time_asks_first(field):
     async def steps(pilot):
         app = pilot.app
         app.push_screen(EditActiveModal(timer))
-        await pilot.pause()
+        await form_ready(pilot)
         await fill(pilot, start=moved)
         app.screen.query_one(f"#{field}-input", Input).focus()
         await pilot.press("enter")
-        await pilot.pause()
-        assert "Overlaps alpha" in screen_text(app)
+        await until(pilot, lambda: "Overlaps alpha" in screen_text(app))
         assert isinstance(app.screen, EditActiveModal)
         assert active()[0]["start_ts"] == timer["start_ts"]
         app.screen.query_one("#note-input", Input).focus()
         await pilot.press("enter")
-        await pilot.pause()
-        assert not isinstance(app.screen, EditActiveModal)
+        await dialog_closed(pilot)
 
     drive((120, 40), steps)
     started = datetime.fromisoformat(active()[0]["start_ts"]).astimezone()
@@ -492,10 +501,11 @@ def test_a_session_tomorrow_does_not_overlap_a_running_timer():
 
     async def steps(pilot):
         await pilot.press("a")
+        await form_ready(pilot)
         await fill(pilot, project="beta", date=tomorrow, start="09:00", end="10:00")
         pilot.app.screen.query_one("#note-input", Input).focus()
         await pilot.press("enter")
-        await pilot.pause()
+        await dialog_closed(pilot)
 
     drive((120, 40), steps)
     assert [s["project"] for s in sessions()] == ["beta"]
@@ -507,10 +517,10 @@ def test_editing_the_note_of_an_overlapping_row_saves_at_once():
 
     async def steps(pilot):
         pilot.app.push_screen(EditSessionModal(db.get_session_by_id(sid)))
-        await pilot.pause()
+        await form_ready(pilot)
         await fill(pilot, note="changed")
         await pilot.press("enter")
-        await pilot.pause()
+        await dialog_closed(pilot)
 
     drive((120, 40), steps)
     assert db.get_session_by_id(sid)["note"] == "changed"

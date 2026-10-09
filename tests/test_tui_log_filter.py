@@ -1,8 +1,7 @@
 """The log's "/" filter: a search over project and note."""
 
 from tt import db
-from tt.tui.panels.log import _SEARCH_DELAY
-from tui_helpers import add, drive, type_text
+from tui_helpers import add, drive, focused_id, search_log, until
 
 
 def seed() -> None:
@@ -22,10 +21,8 @@ def test_part_of_a_project_name_is_enough():
     seed()
 
     async def steps(pilot):
-        await pilot.press("4", "slash")
-        await type_text(pilot, "alp")
-        await pilot.pause(_SEARCH_DELAY * 2)
-        assert shown(pilot.app) == ["alpha:morning work", "alphabet:soup"]
+        await search_log(pilot, "alp")
+        await until(pilot, lambda: shown(pilot.app) == ["alpha:morning work", "alphabet:soup"])
 
     drive((120, 40), steps)
 
@@ -34,10 +31,8 @@ def test_the_filter_searches_notes_and_ignores_case():
     seed()
 
     async def steps(pilot):
-        await pilot.press("4", "slash")
-        await type_text(pilot, "REVIEW")
-        await pilot.pause(_SEARCH_DELAY * 2)
-        assert shown(pilot.app) == ["beta:code review"]
+        await search_log(pilot, "REVIEW")
+        await until(pilot, lambda: shown(pilot.app) == ["beta:code review"])
 
     drive((120, 40), steps)
 
@@ -47,17 +42,15 @@ def test_enter_keeps_the_filter_and_esc_clears_it():
 
     async def steps(pilot):
         app = pilot.app
-        await pilot.press("4", "slash")
-        await type_text(pilot, "alp")
+        log = app.query_one("LogPanel")
+        await search_log(pilot, "alp")
         await pilot.press("enter")
-        await pilot.pause()
-        assert app.focused.id == "log-table"
-        assert shown(app) == ["alpha:morning work", "alphabet:soup"]
-        assert "/alp" in str(app.query_one("LogPanel").border_title)
+        await until(pilot, lambda: focused_id(app) == "log-table", "Enter did not go back to the rows")
+        await until(pilot, lambda: shown(app) == ["alpha:morning work", "alphabet:soup"])
+        assert "/alp" in str(log.border_title)
 
         await pilot.press("escape")
-        await pilot.pause()
-        assert len(shown(app)) == 4
-        assert "/alp" not in str(app.query_one("LogPanel").border_title)
+        await until(pilot, lambda: len(shown(app)) == 4, "Esc did not clear the filter")
+        assert "/alp" not in str(log.border_title)
 
     drive((120, 40), steps)
