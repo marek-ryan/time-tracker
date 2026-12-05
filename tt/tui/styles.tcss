@@ -1,7 +1,7 @@
 /* ── Layout ───────────────────────────────────────────────────────────────── */
 
 Screen {
-    background: ansi_default;
+    background: $tt-screen;
     layout: vertical;
 }
 
@@ -36,8 +36,9 @@ Screen {
 #log-panel {
     width: 1fr;
     height: 1fr;
-    border: round #444444;
+    border: round $tt-frame;
     border-title-align: left;
+    border-title-color: $tt-frame-title;
     padding: 0 1;
 }
 
@@ -50,8 +51,9 @@ Screen {
     height: auto;
     min-height: 4;
     max-height: 8;
-    border: round #444444;
+    border: round $tt-frame;
     border-title-align: left;
+    border-title-color: $tt-frame-title;
     padding: 0 0 0 1;
     overflow-x: hidden;
     scrollbar-gutter: stable;
@@ -60,8 +62,9 @@ Screen {
 
 #projects-panel {
     height: 1fr;
-    border: round #444444;
+    border: round $tt-frame;
     border-title-align: left;
+    border-title-color: $tt-frame-title;
     padding: 0 0 0 1;
     overflow-x: hidden;
     scrollbar-gutter: stable;
@@ -81,8 +84,9 @@ Screen {
    when the scrollbar comes and goes; it stands in for the right padding. */
 #report-panel {
     height: 1fr;
-    border: round #444444;
+    border: round $tt-frame;
     border-title-align: left;
+    border-title-color: $tt-frame-title;
     padding: 0 0 0 1;
     scrollbar-gutter: stable;
 }
@@ -94,24 +98,24 @@ Screen {
 /* ── Focus styling (LazyGit-inspired: bright border on active panel) ──────── */
 
 #timers-panel:focus {
-    border: round #e78a4e;
-    border-title-color: #e78a4e;
+    border: round $tt-focus;
+    border-title-color: $tt-focus;
 }
 
 #projects-panel:focus {
-    border: round #e78a4e;
-    border-title-color: #e78a4e;
+    border: round $tt-focus;
+    border-title-color: $tt-focus;
 }
 
 #report-panel:focus,
 #report-panel:focus-within {
-    border: round #e78a4e;
-    border-title-color: #e78a4e;
+    border: round $tt-focus;
+    border-title-color: $tt-focus;
 }
 
 #log-panel:focus-within {
-    border: round #e78a4e;
-    border-title-color: #e78a4e;
+    border: round $tt-focus;
+    border-title-color: $tt-focus;
 }
 
 /* ── Log panel internals ──────────────────────────────────────────────────── */
@@ -120,7 +124,7 @@ Screen {
     dock: top;
     height: 1;
     border: none;
-    background: #2a2a2a;
+    background: $tt-field;
     color: $text;
     padding: 0 1;
     margin-bottom: 1;
@@ -132,12 +136,12 @@ DataTable {
 }
 
 DataTable > .datatable--cursor {
-    background: #2e4a6e;
+    background: $tt-cursor;
     color: $text;
 }
 
 DataTable > .datatable--header {
-    background: #252525;
+    background: $tt-panel;
     color: $text-muted;
     text-style: bold;
 }
@@ -147,7 +151,7 @@ DataTable > .datatable--odd-row {
 }
 
 DataTable > .datatable--even-row {
-    background: #222222;
+    background: $tt-stripe;
 }
 
 #log-detail-bar {
@@ -155,19 +159,19 @@ DataTable > .datatable--even-row {
     max-height: 3;
     padding: 0 1;
     color: $text-muted;
-    background: #1a1a2e;
+    background: $tt-detail;
 }
 
 /* ── Footer ───────────────────────────────────────────────────────────────── */
 
 Footer {
     height: 1;
-    background: #252525;
+    background: $tt-panel;
     color: $text-muted;
 }
 
 Footer > .footer--key {
-    background: #3a3a3a;
+    background: $tt-key;
     color: $accent;
     text-style: bold;
 }
@@ -191,8 +195,8 @@ ModalScreen {
     width: 56;
     height: auto;
     max-height: 90%;
-    background: #252525;
-    border: round #e78a4e;
+    background: $tt-panel;
+    border: round $tt-focus;
     padding: 1 2;
 }
 
@@ -266,8 +270,8 @@ ModalScreen {
 }
 
 Input {
-    background: #333333;
-    border: tall #555555;
+    background: $tt-input;
+    border: tall $tt-input-border;
     color: $text;
     margin-bottom: 0;
 }
@@ -279,8 +283,8 @@ Input:focus {
 #project-list {
     height: auto;
     max-height: 6;
-    background: #2a2a2a;
-    border: solid #444444;
+    background: $tt-field;
+    border: solid $tt-frame;
     margin-left: 8;
 }
 
@@ -289,11 +293,11 @@ ListView > ListItem {
 }
 
 ListView > ListItem:hover {
-    background: #2e4a6e;
+    background: $tt-cursor;
 }
 
 ListView > ListItem.--highlight {
-    background: #2e4a6e;
+    background: $tt-cursor;
 }
 
 /* Wraps rather than cutting a long message off, and takes no room
@@ -361,14 +365,14 @@ ListView > ListItem.--highlight {
    point, and a boxed dialog would put it back behind a scrollbar. */
 HelpModal {
     align: left top;
-    background: ansi_default;
+    background: $tt-screen;
 }
 
 #help-dialog {
     width: 100%;
     height: 100%;
     padding: 0 1;
-    background: ansi_default;
+    background: $tt-screen;
 }
 
 #help-head {
@@ -377,13 +381,13 @@ HelpModal {
 
 #help-title {
     width: 1fr;
-    color: #e78a4e;
+    color: $tt-focus;
     text-style: bold;
 }
 
 #help-close {
     width: auto;
-    color: #666666;
+    color: $tt-faint;
 }
 
 #help-searchrow {
@@ -393,7 +397,7 @@ HelpModal {
 
 #help-count {
     width: auto;
-    color: #666666;
+    color: $tt-faint;
 }
 
 #help-search {
@@ -401,12 +405,12 @@ HelpModal {
     border: none;
     height: 1;
     padding: 0;
-    background: ansi_default;
+    background: $tt-screen;
 }
 
 #help-search:focus {
     border: none;
-    background: #e78a4e 15%;
+    background: $tt-focus 15%;
 }
 
 #help-grid {
@@ -424,9 +428,9 @@ HelpModal {
 
 Card {
     height: auto;
-    border: round #444444;
+    border: round $tt-frame;
     border-title-align: left;
-    border-title-color: #e78a4e;
+    border-title-color: $tt-focus;
     border-title-style: bold;
     padding: 0 1;
     margin-bottom: 1;

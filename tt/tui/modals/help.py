@@ -93,7 +93,7 @@ SECTIONS: list[tuple[str, list[tuple[str, str]]]] = [
 ]
 
 # A key should read as a physical key: light text on a raised block.
-KEY_STYLE = "#ebdbb2 on #3c3836"
+KEY_STYLE = "$tt-keycap-text on $tt-keycap"
 
 # Narrowest a card can get before descriptions start wrapping badly.
 CARD_WIDTH = 46

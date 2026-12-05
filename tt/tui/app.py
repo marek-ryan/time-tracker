@@ -13,6 +13,7 @@ from tt.tui.panels.timers import TimersPanel
 from tt.tui.panels.log import LogPanel
 from tt.tui.panels.projects import ProjectsPanel
 from tt.tui.panels.report import ReportPanel
+from tt.tui.theme import CHROME, desktop_theme, theme_stamp
 from tt.tui.utils import save_colors_or_warn
 
 
@@ -53,6 +54,8 @@ class TimeTrackerApp(App):
         super().__init__()
         # The panel shown alone (f on the report or the log), if any.
         self._fullscreen: str | None = None
+        # What colors.json was when last read; None while there is none.
+        self._theme_stamp: tuple[str, float] | None = None
 
     def compose(self) -> ComposeResult:
         with Horizontal(id="main-layout"):
@@ -67,6 +70,7 @@ class TimeTrackerApp(App):
         # Before compose: the panels query the database as they mount, and
         # on a fresh data dir there are no tables until this runs.
         db.init_db()
+        self._follow_desktop_theme()
 
     def on_mount(self) -> None:
         # Focus right away: a delayed focus took it back from keys typed
@@ -77,6 +81,28 @@ class TimeTrackerApp(App):
         problem = config_problem()
         if problem:
             self.notify(problem, severity="warning", timeout=10, markup=False)
+        self.set_interval(2, self._follow_desktop_theme)
+
+    # ── Desktop theme ───────────────────────────────────────────────────────
+
+    def get_theme_variable_defaults(self) -> dict[str, str]:
+        return CHROME
+
+    def _follow_desktop_theme(self) -> None:
+        stamp = theme_stamp()
+        if stamp == self._theme_stamp:
+            return
+        self._theme_stamp = stamp
+        theme = desktop_theme()
+        if theme is None:
+            self.theme = "textual-dark"
+            return
+        self.register_theme(theme)
+        if self.theme == theme.name:
+            # Setting the same name again would not repaint the new colors.
+            self.refresh_css(animate=False)
+        else:
+            self.theme = theme.name
 
     # ── Panel focus helpers ─────────────────────────────────────────────────
 
