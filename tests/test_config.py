@@ -245,7 +245,6 @@ def test_rename_into_an_existing_project_keeps_its_color():
 def test_export_path_defaults_to_the_data_dir(sandbox):
     path = config.get_export_path()
     assert path == db.get_db_path().parent / "time-tracking.md"
-    assert "Obsidian" not in str(path)
 
 
 def test_export_path_from_config_expands_home(sandbox):

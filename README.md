@@ -44,11 +44,11 @@ tt export                          # markdown summary
 - Four panels, lazygit style: Timers, Projects, Report and Log. `1` to `4` jump to a panel, `h` / `l` cycle through them.
 - Timers counts up every running timer. `e` changes the project, the start time or the note, and a start moved back over a saved session warns first. `p` pauses (the time so far is saved and the row gets a ⏸ in the log), `x` stops.
 - Projects lists all-time totals and session counts. In a narrow column long names get cut and the counts go first; the times and totals always show. Enter filters the log and the report to that project, `s` starts a timer for it, `r` renames it, `c` picks its color.
-- Report shows a day, a week or a month (`d` / `w` / `m`), `j` / `k` step to older and newer periods, `f` makes it fullscreen.
+- Report shows a day, a week or a month (`d` / `w` / `m`), `j` / `k` step to older and newer periods, `t` goes back to today, `f` makes it fullscreen.
 
 ![Fullscreen week report: hours per project for each day, project totals and the grand total](images/report.png)
 
-- Log holds the last 90 days with a rule between weeks, and the selected row's note in the bar under it. `#` is the `tt log` row number, filtered or not; below about 96 columns it gives way to the project name and the times. `e` edits, `d` deletes, Space marks rows, `m` merges the marked ones, `r` resumes, `y` copies the note, `/` filters by project or note.
+- Log holds the last 90 days with a rule between weeks, and the selected row's note in the bar under it. `#` is the `tt log` row number, filtered or not; below about 96 columns it gives way to the project name and the times. `e` edits, `d` deletes, Space marks rows, `m` merges the marked ones, `r` resumes, `y` copies the note, `/` filters by project or note, `f` makes it fullscreen.
 - `s` starts a timer and `a` adds a session that already happened, from any panel. The dialogs pick a project from the list with ↑ ↓; Edit and Edit Timer open with the list hidden, so the times are in view, and show it once the project is typed in or ↑ ↓ is pressed. Ctrl+↑ ↓ moves a time by 15 minutes or a date by a day. Add and Edit warn about an overlap the way `tt add` does, and save on a second Enter.
 
 ![Editing a session: project, date with its weekday, start and end with the duration, and the note](images/edit.png)
@@ -104,6 +104,10 @@ export_path = "~/notes/time-tracking.md"
 - `[colors]`: project name to color. A new project gets the first unused one of bright green, blue, magenta, cyan, yellow and red, and `c` in the Projects panel changes it. The choices are `red`, `green`, `blue`, `yellow`, `magenta`, `cyan`, `white` and the `bright_` version of each but white. The CLI shows them in the terminal's palette, the TUI in kitty's default one, so each of the thirteen looks different there whatever the terminal.
 
 tt only adds, changes or removes the lines of the projects whose color changed. Comments, inside `[colors]` too, and the rest of the file stay as they were.
+
+### Theme
+
+The TUI can take its colors from a desktop theme file, `colors.json` in the folder `$THEME_CURRENT` names, or `~/.local/state/theme/current/colors.json` without it. Its `ui` colors go to the frames, titles, focus border, cursor, panels, input fields and text, and `term.background` to the screen behind them. Project colors and the warning and success colors stay fixed. The TUI checks the file every 2 seconds and repaints when it changes. Without the file, or with one it can't read or that isn't `"version": 1`, it keeps its built-in look.
 
 ## Tests
 
