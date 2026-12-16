@@ -4,6 +4,7 @@ import multiprocessing
 import os
 import sqlite3
 from collections import defaultdict
+from datetime import datetime
 from pathlib import Path
 
 import pytest
@@ -342,7 +343,9 @@ def test_the_split_says_how_many_rows_in_which_zone_and_where_the_copy_is(legacy
     (backup,) = legacy_dir.glob("tt.db.bak-v0-*")
     err = capsys.readouterr().err
     assert "Split 3 sessions" in err
-    assert "CEST, UTC+0200" in err
+    zone = datetime.now().astimezone().strftime("%Z, UTC%z")
+    assert zone in ("CET, UTC+0100", "CEST, UTC+0200")
+    assert zone in err
     assert str(backup) in err
     db.init_db()
     assert capsys.readouterr().err == ""
